@@ -31,7 +31,11 @@ func (s *Service) callGemini15Flash(ctx context.Context, prompt string) (string,
 	if s.apiKey == "" {
 		return "", fmt.Errorf("GEMINI_API_KEY not configured")
 	}
-	endpoint := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=%s", s.apiKey)
+	model := strings.TrimSpace(os.Getenv("GEMINI_MODEL"))
+	if model == "" {
+		model = "gemini-2.5-flash"
+	}
+	endpoint := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s", model, s.apiKey)
 	payload := map[string]interface{}{
 		"contents": []map[string]interface{}{
 			{
@@ -59,6 +63,9 @@ func (s *Service) callGemini15Flash(ctx context.Context, prompt string) (string,
 		return "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return "", fmt.Errorf("gemini api returned status %d", resp.StatusCode)
+	}
 	var parsed struct {
 		Candidates []struct {
 			Content struct {
@@ -138,7 +145,7 @@ JSON 형식: {"cultural_tip": "...", "suggested_tags": ["#태그1", "#태그2", 
 		if txt, err := s.callGemini15Flash(ctx, prompt); err == nil {
 			var parsed CulturalCopilotResponse
 			if json.Unmarshal([]byte(txt), &parsed) == nil && parsed.CulturalTip != "" {
-				parsed.Model = "gemini-1.5-flash"
+				parsed.Model = "gemini-2.5-flash"
 				return parsed, nil
 			}
 		}
@@ -155,25 +162,25 @@ JSON 형식: {"cultural_tip": "...", "suggested_tags": ["#태그1", "#태그2", 
 		return CulturalCopilotResponse{
 			CulturalTip:   "한국어에서 '시원하다'는 차가운 온도뿐 아니라 뜨거운 국물을 마셨을 때 속이 뻥 뚫리고 개운해지는 감각에도 쓰여요! 겨울철 길거리 붕어빵 트럭 위치를 공유하는 '붕세권' 문화와 함께 외국인 친구들이 가장 신기해하는 표현이랍니다.",
 			SuggestedTags: []string{"#붕세권", "#시원하다의뉘앙스", "#한국겨울길거리간식", "#생활밀착한국어"},
-			Model:         "gemini-1.5-flash-copilot",
+			Model:         "gemini-2.5-flash-copilot",
 		}, nil
 	case strings.Contains(lowerKW, "komorebi") || strings.Contains(lowerKW, "木漏れ日") || strings.Contains(lowerKW, "코모레비"):
 		return CulturalCopilotResponse{
 			CulturalTip:   "'코모레비(木漏れ日)'는 나뭇잎 사이로 흔들리며 쏟아지는 햇빛만을 가리키는 일본 고유어예요. 자연의 찰나적인 빛과 그림자를 한 단어로 포착하는 일본어의 섬세한 미감을 보여줍니다.",
 			SuggestedTags: []string{"#번역불가능한단어", "#코모레비", "#일본감성어휘", "#산책루틴"},
-			Model:         "gemini-1.5-flash-copilot",
+			Model:         "gemini-2.5-flash-copilot",
 		}, nil
 	case strings.Contains(lowerKW, "sobremesa") || strings.Contains(lowerKW, "소브레메사"):
 		return CulturalCopilotResponse{
 			CulturalTip:   "'Sobremesa(소브레메사)'는 식사가 끝난 뒤에도 식탁을 떠나지 않고 커피와 대화를 나누며 여운을 즐기는 스페인·라틴 문화권의 소중한 시간이에요. 식사 그 자체만큼이나 사람 사이의 온기를 중요하게 여기는 문화가 담겨 있어요.",
 			SuggestedTags: []string{"#Sobremesa", "#스페인식탁문화", "#슬로라이프", "#지중해일상"},
-			Model:         "gemini-1.5-flash-copilot",
+			Model:         "gemini-2.5-flash-copilot",
 		}, nil
 	case strings.Contains(lowerKW, "fika") || strings.Contains(lowerKW, "피카"):
 		return CulturalCopilotResponse{
 			CulturalTip:   "스웨덴의 'Fika(피카)'는 단순한 커피 휴식이 아니라, 바쁜 일과를 잠시 멈추고 따뜻한 시나몬 번과 커피를 나누며 마음의 균형(Lagom)을 되찾는 북유럽의 대표적인 일상 의식이에요.",
 			SuggestedTags: []string{"#FikaTime", "#북유럽커피문화", "#시나몬번", "#라곰라이프"},
-			Model:         "gemini-1.5-flash-copilot",
+			Model:         "gemini-2.5-flash-copilot",
 		}, nil
 	default:
 		return CulturalCopilotResponse{
@@ -182,7 +189,7 @@ JSON 형식: {"cultural_tip": "...", "suggested_tags": ["#태그1", "#태그2", 
 				kw, req.Caption,
 			),
 			SuggestedTags: []string{"#현지일상표현", "#뉘앙스브릿지", "#글로벌라이프", "#문화교환"},
-			Model:         "gemini-1.5-flash-copilot",
+			Model:         "gemini-2.5-flash-copilot",
 		}, nil
 	}
 }
@@ -197,7 +204,7 @@ func (s *Service) ContextualTranslate(ctx context.Context, req ContextualTransla
 		if txt, err := s.callGemini15Flash(ctx, prompt); err == nil {
 			var parsed ContextualTranslateResponse
 			if json.Unmarshal([]byte(txt), &parsed) == nil && parsed.NaturalTranslation != "" {
-				parsed.Model = "gemini-1.5-flash"
+				parsed.Model = "gemini-2.5-flash"
 				return parsed, nil
 			}
 		}
@@ -215,7 +222,7 @@ func (s *Service) ContextualTranslate(ctx context.Context, req ContextualTransla
 				"칼바람: 살을 에는 듯이 매섭고 차가운 겨울바람",
 				"속이 시원하다: 답답함이나 추위가 가시고 몸속 깊은 곳부터 개운해지는 느낌",
 			},
-			Model: "gemini-1.5-flash-nuance-bridge",
+			Model: "gemini-2.5-flash-nuance-bridge",
 		}, nil
 	case strings.Contains(lowerText, "木漏れ日") || strings.Contains(lowerText, "코모레비") || strings.Contains(lowerText, "心が洗われ"):
 		return ContextualTranslateResponse{
@@ -227,7 +234,7 @@ func (s *Service) ContextualTranslate(ctx context.Context, req ContextualTransla
 				"木漏れ日 (Komorebi): 흔들리는 나뭇잎 사이로 비치는 햇살",
 				"心が洗われる: 마음이 정화되다, 영혼이 맑아지다",
 			},
-			Model: "gemini-1.5-flash-nuance-bridge",
+			Model: "gemini-2.5-flash-nuance-bridge",
 		}, nil
 	case strings.Contains(lowerText, "sobremesa"):
 		return ContextualTranslateResponse{
@@ -239,7 +246,7 @@ func (s *Service) ContextualTranslate(ctx context.Context, req ContextualTransla
 				"Sobremesa: 식후에 식탁을 떠나지 않고 나누는 담소 시간",
 				"Es sagrada: 절대 빼놓을 수 없는 국룰이다 / 소중한 루틴이다",
 			},
-			Model: "gemini-1.5-flash-nuance-bridge",
+			Model: "gemini-2.5-flash-nuance-bridge",
 		}, nil
 	case strings.Contains(lowerText, "fika"):
 		return ContextualTranslateResponse{
@@ -251,7 +258,7 @@ func (s *Service) ContextualTranslate(ctx context.Context, req ContextualTransla
 				"Morgonfika: 오전 중에 갖는 따뜻한 커피 & 베이커리 휴식",
 				"Kanelbullar: 스웨덴 전통 시나몬 & 카다멈 롤 번",
 			},
-			Model: "gemini-1.5-flash-nuance-bridge",
+			Model: "gemini-2.5-flash-nuance-bridge",
 		}, nil
 	case strings.Contains(lowerText, "apapachar"):
 		return ContextualTranslateResponse{
@@ -263,7 +270,7 @@ func (s *Service) ContextualTranslate(ctx context.Context, req ContextualTransla
 				"Apapachar: (나와틀어 유래) 영혼으로 안아주다, 다정하게 토닥이다",
 				"El alma: 영혼, 마음 깊은 곳",
 			},
-			Model: "gemini-1.5-flash-nuance-bridge",
+			Model: "gemini-2.5-flash-nuance-bridge",
 		}, nil
 	default:
 		return ContextualTranslateResponse{
@@ -274,7 +281,7 @@ func (s *Service) ContextualTranslate(ctx context.Context, req ContextualTransla
 			SlangOrIdiomNotes: []string{
 				fmt.Sprintf("%s: 일상 대화에서 공감을 이끌어내는 핵심 키워드", req.KeyWord),
 			},
-			Model: "gemini-1.5-flash-nuance-bridge",
+			Model: "gemini-2.5-flash-nuance-bridge",
 		}, nil
 	}
 }

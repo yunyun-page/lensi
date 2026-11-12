@@ -40,6 +40,11 @@ func main() {
 		log.Printf("warning: database ping failed (%v), continuing startup...", err)
 	} else {
 		log.Println("connected to PostgreSQL database successfully")
+		if err := db.EnsureSchemaAndSeed(ctx, pool); err != nil {
+			log.Printf("warning: schema/seed bootstrap failed: %v", err)
+		} else {
+			log.Println("database schema and seed verified")
+		}
 	}
 
 	queries := db.New(pool)

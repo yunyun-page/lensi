@@ -5,71 +5,6 @@
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- Ensure Supabase-compatible auth & storage schemas exist when running in standalone Postgres
-CREATE SCHEMA IF NOT EXISTS auth;
-CREATE SCHEMA IF NOT EXISTS storage;
-
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-    CREATE ROLE authenticated NOLOGIN;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-    CREATE ROLE anon NOLOGIN;
-  END IF;
-END
-$$;
-
-CREATE TABLE IF NOT EXISTS auth.users (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  email text UNIQUE,
-  raw_user_meta_data jsonb DEFAULT '{}'::jsonb,
-  created_at timestamptz DEFAULT now()
-);
-
-CREATE OR REPLACE FUNCTION auth.uid()
-RETURNS uuid
-LANGUAGE sql
-STABLE
-AS $$
-  SELECT COALESCE(
-    NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid,
-    (SELECT id FROM auth.users ORDER BY created_at ASC LIMIT 1)
-  );
-$$;
-
-CREATE OR REPLACE FUNCTION auth.role()
-RETURNS text
-LANGUAGE sql
-STABLE
-AS $$
-  SELECT COALESCE(
-    NULLIF(current_setting('request.jwt.claim.role', true), ''),
-    'authenticated'
-  );
-$$;
-
-CREATE TABLE IF NOT EXISTS storage.buckets (
-  id text PRIMARY KEY,
-  name text NOT NULL UNIQUE,
-  owner uuid,
-  public boolean DEFAULT false,
-  file_size_limit bigint,
-  allowed_mime_types text[],
-  created_at timestamptz DEFAULT now(),
-  updated_at timestamptz DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS storage.objects (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  bucket_id text REFERENCES storage.buckets(id) ON DELETE CASCADE,
-  name text NOT NULL,
-  owner uuid DEFAULT auth.uid(),
-  metadata jsonb DEFAULT '{}'::jsonb,
-  created_at timestamptz DEFAULT now(),
-  updated_at timestamptz DEFAULT now()
-);
-
 -- =============================================================================
 -- 1. Core Tables
 -- =============================================================================
@@ -198,7 +133,7 @@ ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "users_select_authenticated" ON public.users;
 CREATE POLICY "users_select_authenticated"
   ON public.users FOR SELECT
-  USING (auth.role() IN ('authenticated', 'anon') OR true);
+  USING (auth.role() IN ('authenticated', 'anon'));
 
 DROP POLICY IF EXISTS "users_insert_own" ON public.users;
 CREATE POLICY "users_insert_own"
@@ -215,7 +150,7 @@ CREATE POLICY "users_update_own"
 DROP POLICY IF EXISTS "posts_select_authenticated" ON public.posts;
 CREATE POLICY "posts_select_authenticated"
   ON public.posts FOR SELECT
-  USING (auth.role() IN ('authenticated', 'anon') OR true);
+  USING (auth.role() IN ('authenticated', 'anon'));
 
 DROP POLICY IF EXISTS "posts_insert_own" ON public.posts;
 CREATE POLICY "posts_insert_own"
@@ -232,7 +167,7 @@ CREATE POLICY "posts_update_own"
 DROP POLICY IF EXISTS "gentle_polishes_select_authenticated" ON public.gentle_polishes;
 CREATE POLICY "gentle_polishes_select_authenticated"
   ON public.gentle_polishes FOR SELECT
-  USING (auth.role() IN ('authenticated', 'anon') OR true);
+  USING (auth.role() IN ('authenticated', 'anon'));
 
 DROP POLICY IF EXISTS "gentle_polishes_insert_own" ON public.gentle_polishes;
 CREATE POLICY "gentle_polishes_insert_own"
@@ -247,9 +182,10 @@ CREATE POLICY "gentle_polishes_update_own"
 
 -- bookmarks policies
 DROP POLICY IF EXISTS "bookmarks_select_authenticated" ON public.bookmarks;
-CREATE POLICY "bookmarks_select_authenticated"
+DROP POLICY IF EXISTS "bookmarks_select_own" ON public.bookmarks;
+CREATE POLICY "bookmarks_select_own"
   ON public.bookmarks FOR SELECT
-  USING (auth.role() IN ('authenticated', 'anon') OR true);
+  USING (auth.uid() = user_id);
 
 DROP POLICY IF EXISTS "bookmarks_insert_own" ON public.bookmarks;
 CREATE POLICY "bookmarks_insert_own"
@@ -271,4 +207,4 @@ CREATE POLICY "storage_public_read_lensi"
 DROP POLICY IF EXISTS "storage_authenticated_insert_lensi" ON storage.objects;
 CREATE POLICY "storage_authenticated_insert_lensi"
   ON storage.objects FOR INSERT
-  WITH CHECK (bucket_id IN ('lensi-images', 'lensi-voices'));
+  WITH CHECK (bucket_id IN ('lensi-images', 'lensi-voices') AND auth.role() = 'authenticated');

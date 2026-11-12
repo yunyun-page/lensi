@@ -19,6 +19,11 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 import { createLensiPost, requestCulturalCopilot } from "../../lib/api";
+import {
+  isSupabaseConfigured,
+  STORAGE_BUCKETS,
+  uploadLensiMedia,
+} from "../../lib/supabase";
 
 const SAMPLE_PHOTOS = [
   {
@@ -68,6 +73,9 @@ export default function PostCreateScreen() {
   const params = useLocalSearchParams<{ missionWord?: string }>();
 
   const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
+  const [manipulatedPhotoUri, setManipulatedPhotoUri] = useState<string | null>(
+    null
+  );
   const [exifStripped, setExifStripped] = useState(true);
   const [faceBlurEnabled, setFaceBlurEnabled] = useState(false);
 
@@ -135,13 +143,15 @@ export default function PostCreateScreen() {
     setSelectedPhotoIdx(idx);
     try {
       const target = SAMPLE_PHOTOS[idx];
-      await ImageManipulator.manipulateAsync(
+      const result = await ImageManipulator.manipulateAsync(
         target.uri,
         [{ resize: { width: 900 } }],
         { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG }
       );
+      setManipulatedPhotoUri(result.uri);
       setExifStripped(true);
     } catch {
+      setManipulatedPhotoUri(null);
       setExifStripped(true);
     }
   };
@@ -214,18 +224,55 @@ export default function PostCreateScreen() {
 
   // Publish Post Mutation
   const publishMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const sample = SAMPLE_PHOTOS[selectedPhotoIdx];
+      let finalImageUrl = sample.uri;
+      let finalAudioUrl =
+        recordedVoiceUri ||
+        "https://cdn.lensi.app/voices/ko-bungeoppang-siwonhada.mp3";
+
+      if (isSupabaseConfigured) {
+        if (manipulatedPhotoUri) {
+          try {
+            const imgRes = await fetch(manipulatedPhotoUri);
+            const imgBlob = await imgRes.blob();
+            finalImageUrl = await uploadLensiMedia(
+              STORAGE_BUCKETS.IMAGES,
+              `posts/${Date.now()}.jpg`,
+              imgBlob,
+              "image/jpeg"
+            );
+          } catch {
+            // keep sample fallback URL if upload fails
+          }
+        }
+        if (
+          recordedVoiceUri &&
+          !recordedVoiceUri.startsWith("https://cdn.lensi.app")
+        ) {
+          try {
+            const voiceRes = await fetch(recordedVoiceUri);
+            const voiceBlob = await voiceRes.blob();
+            finalAudioUrl = await uploadLensiMedia(
+              STORAGE_BUCKETS.VOICES,
+              `voices/${Date.now()}.m4a`,
+              voiceBlob,
+              "audio/mp4"
+            );
+          } catch {
+            // keep fallback URI if upload fails
+          }
+        }
+      }
+
       return createLensiPost({
         key_word: keyWord.trim() || "오늘의 단어",
         caption:
           caption.trim() || "오늘 하루의 일상과 감정을 한 줄로 기록했어요.",
         cultural_tip: culturalTip.trim() || undefined,
         culture_tags: selectedTags,
-        image_url: sample.uri,
-        audio_url:
-          recordedVoiceUri ||
-          "https://cdn.lensi.app/voices/ko-bungeoppang-siwonhada.mp3",
+        image_url: finalImageUrl,
+        audio_url: finalAudioUrl,
         daily_anchor: dailyAnchor,
         language_code: sample.lang,
         region_code: sample.region,

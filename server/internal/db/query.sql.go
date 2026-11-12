@@ -195,6 +195,43 @@ func (q *Queries) ListPolishesByPostID(ctx context.Context, postID string) ([]Ge
 	return items, rows.Err()
 }
 
+const listPolishesByPostIDs = `-- name: ListPolishesByPostIDs :many
+SELECT
+  gp.id::text, gp.post_id::text, gp.author_id::text, COALESCE(gp.is_ai_generated, false),
+  COALESCE(gp.type, 'polish'), COALESCE(gp.suggested_expression, ''),
+  COALESCE(gp.nuance_explanation, ''), COALESCE(gp.upvotes, 0), gp.created_at,
+  COALESCE(u.username, 'Lensi AI Copilot'),
+  COALESCE(u.avatar_url, '')
+FROM gentle_polishes gp
+LEFT JOIN users u ON gp.author_id = u.id
+WHERE gp.post_id = ANY($1::uuid[])
+ORDER BY gp.upvotes DESC, gp.created_at DESC
+`
+
+func (q *Queries) ListPolishesByPostIDs(ctx context.Context, postIDs []string) ([]GentlePolish, error) {
+	if len(postIDs) == 0 {
+		return []GentlePolish{}, nil
+	}
+	rows, err := q.db.Query(ctx, listPolishesByPostIDs, postIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GentlePolish{}
+	for rows.Next() {
+		var i GentlePolish
+		if err := rows.Scan(
+			&i.ID, &i.PostID, &i.AuthorID, &i.IsAiGenerated,
+			&i.Type, &i.SuggestedExpression, &i.NuanceExplanation, &i.Upvotes, &i.CreatedAt,
+			&i.AuthorUsername, &i.AuthorAvatarUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	return items, rows.Err()
+}
+
 const createGentlePolish = `-- name: CreateGentlePolish :one
 INSERT INTO gentle_polishes (
   post_id, author_id, is_ai_generated, type, suggested_expression, nuance_explanation

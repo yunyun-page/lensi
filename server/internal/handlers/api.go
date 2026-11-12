@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -134,12 +135,20 @@ func (h *Handler) GetPosts(c echo.Context) error {
 		return scoreI > scoreJ
 	})
 
+	postIDs := make([]string, 0, len(merged))
 	for idx := range merged {
-		polishes, err := h.queries.ListPolishesByPostID(ctx, merged[idx].ID)
-		if err == nil && polishes != nil {
-			merged[idx].Polishes = polishes
-		} else {
-			merged[idx].Polishes = []db.GentlePolish{}
+		merged[idx].Polishes = []db.GentlePolish{}
+		postIDs = append(postIDs, merged[idx].ID)
+	}
+	if allPolishes, err := h.queries.ListPolishesByPostIDs(ctx, postIDs); err == nil {
+		byPost := make(map[string][]db.GentlePolish, len(merged))
+		for _, pol := range allPolishes {
+			byPost[pol.PostID] = append(byPost[pol.PostID], pol)
+		}
+		for idx := range merged {
+			if list, ok := byPost[merged[idx].ID]; ok {
+				merged[idx].Polishes = list
+			}
 		}
 	}
 
@@ -304,6 +313,9 @@ func (h *Handler) CreatePostPolish(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid payload"})
 	}
+	if strings.TrimSpace(req.SuggestedExpression) == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "suggested_expression is required"})
+	}
 	if req.AuthorID == "" && !req.IsAiGenerated {
 		req.AuthorID = DefaultDemoUserID
 	}
@@ -385,6 +397,9 @@ func (h *Handler) CreateBookmark(c echo.Context) error {
 	var req CreateBookmarkRequest
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid payload"})
+	}
+	if strings.TrimSpace(req.SavedWord) == "" || strings.TrimSpace(req.SavedSentence) == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "saved_word and saved_sentence are required"})
 	}
 	if req.UserID == "" {
 		req.UserID = DefaultDemoUserID
@@ -507,9 +522,10 @@ func (h *Handler) GetProfile(c echo.Context) error {
 	totalThanks := 0
 
 	for _, p := range allPosts {
-		if p.UserID == userID {
-			myPosts = append(myPosts, p)
+		if p.UserID != userID {
+			continue
 		}
+		myPosts = append(myPosts, p)
 		if p.IsGoldenCard {
 			goldenCardCount++
 		}
@@ -556,14 +572,15 @@ func (h *Handler) GetProfile(c echo.Context) error {
 		},
 	}
 
+	learnersHelped := totalBookmarks + totalThanks
 	return c.JSON(http.StatusOK, map[string]interface{}{
 		"user": user,
 		"impact_report": map[string]interface{}{
-			"learners_helped_count":    totalBookmarks + 48,
+			"learners_helped_count":    learnersHelped,
 			"golden_cards_count":       goldenCardCount,
 			"total_bookmarks_received": totalBookmarks,
 			"total_thanks_received":    totalThanks,
-			"headline":                 "내 설명으로 해외 유저 96명이 한국어와 문화를 배웠어요!",
+			"headline":                 fmt.Sprintf("내 설명으로 해외 유저 %d명이 한국어와 문화를 배웠어요!", learnersHelped),
 		},
 		"my_posts":             myPosts,
 		"buddy_matching_ready": user.StreakCount >= 7,

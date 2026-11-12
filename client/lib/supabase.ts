@@ -5,6 +5,12 @@ const SUPABASE_URL =
 const SUPABASE_ANON_KEY =
   process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || "public-anon-key-placeholder";
 
+export const isSupabaseConfigured = Boolean(
+  process.env.EXPO_PUBLIC_SUPABASE_URL &&
+    process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY &&
+    !process.env.EXPO_PUBLIC_SUPABASE_URL.includes("demo-project")
+);
+
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 export const STORAGE_BUCKETS = {

@@ -38,6 +38,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
   const [translation, setTranslation] =
     useState<ContextualTranslateResponse | null>(null);
   const [loadingTranslate, setLoadingTranslate] = useState(false);
+  const [translateError, setTranslateError] = useState<string | null>(null);
 
   const [thanksCount, setThanksCount] = useState(post.thanks_stamp_count);
   const [hasThanked, setHasThanked] = useState(false);
@@ -119,8 +120,10 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
   const handleContextualTranslate = async () => {
     if (translation) {
       setTranslation(null);
+      setTranslateError(null);
       return;
     }
+    setTranslateError(null);
     setLoadingTranslate(true);
     try {
       const res = await requestContextualTranslate({
@@ -131,6 +134,8 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
         target_language: "ko",
       });
       setTranslation(res);
+    } catch {
+      setTranslateError("번역 서버에 연결할 수 없어요. 잠시 후 다시 시도해주세요.");
     } finally {
       setLoadingTranslate(false);
     }
@@ -167,6 +172,8 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
       setNuanceText("");
       setShowPolishForm(false);
       setShowCommunityNotes(true);
+    } catch {
+      // ignore polish submission error
     } finally {
       setSubmittingPolish(false);
     }
@@ -344,6 +351,15 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
                   </Text>
                 </View>
               ))}
+            </View>
+          )}
+
+          {/* AI Contextual Translation (Nuance Bridge) Error */}
+          {translateError && (
+            <View className="mt-3 p-3 rounded-2xl bg-rose-50 border border-rose-200">
+              <Text className="text-xs font-medium text-rose-700">
+                {translateError}
+              </Text>
             </View>
           )}
 

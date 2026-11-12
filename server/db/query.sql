@@ -50,6 +50,17 @@ LEFT JOIN users u ON gp.author_id = u.id
 WHERE gp.post_id = $1
 ORDER BY gp.upvotes DESC, gp.created_at DESC;
 
+-- name: ListPolishesByPostIDs :many
+SELECT
+  gp.id, gp.post_id, gp.author_id, gp.is_ai_generated, gp.type,
+  gp.suggested_expression, gp.nuance_explanation, gp.upvotes, gp.created_at,
+  COALESCE(u.username, 'Lensi AI Copilot') AS author_username,
+  COALESCE(u.avatar_url, '') AS author_avatar_url
+FROM gentle_polishes gp
+LEFT JOIN users u ON gp.author_id = u.id
+WHERE gp.post_id = ANY($1::uuid[])
+ORDER BY gp.upvotes DESC, gp.created_at DESC;
+
 -- name: CreateGentlePolish :one
 INSERT INTO gentle_polishes (
   post_id, author_id, is_ai_generated, type, suggested_expression, nuance_explanation

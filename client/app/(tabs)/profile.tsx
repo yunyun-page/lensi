@@ -47,16 +47,20 @@ export default function ProfileImpactScreen() {
       <View className="pt-12 pb-3.5 px-4 bg-white border-b border-stone-200 flex-row items-center justify-between">
         <View className="flex-row items-center">
           <Image
-            source={{ uri: user.avatar_url }}
+            source={{
+              uri:
+                user.avatar_url ||
+                "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
+            }}
             className="w-12 h-12 rounded-full bg-stone-200 mr-3"
           />
           <View>
             <Text className="text-base font-black text-stone-900">
-              @{user.username}
+              @{user.username || "lensi_user"}
             </Text>
             <Text className="text-xs text-stone-500 mt-0.5">
-              모국어 {user.native_language.toUpperCase()} → 학습 언어{" "}
-              {user.target_language.toUpperCase()} · 📍 Seoul, Korea
+              모국어 {(user.native_language || "ko").toUpperCase()} → 학습 언어{" "}
+              {(user.target_language || "es").toUpperCase()} · 📍 Seoul, Korea
             </Text>
           </View>
         </View>
