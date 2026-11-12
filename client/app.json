@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "Lensi",
+    "slug": "lensi",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "lensi",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.lensi.client",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Lensi가 일상의 순간을 촬영하여 글로벌 친구들과 공유하기 위해 카메라 권한이 필요합니다.",
+        "NSMicrophoneUsageDescription": "10초 원어민 보이스 노트를 녹음하기 위해 마이크 권한이 필요합니다."
+      }
+    },
+    "android": {
+      "package": "app.lensi.client",
+      "permissions": [
+        "CAMERA",
+        "RECORD_AUDIO"
+      ]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Lensi가 일상의 순간을 촬영하기 위해 카메라 접근 권한을 요청합니다."
+        }
+      ],
+      [
+        "expo-av",
+        {
+          "microphonePermission": "10초 보이스 노트를 녹음하기 위해 마이크 접근 권한을 요청합니다."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

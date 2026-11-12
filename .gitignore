@@ -1,0 +1,14 @@
+# Compiled Go binaries
+server/lensi-server
+
+# Expo / Node dependencies & build artifacts
+client/node_modules/
+client/.expo/
+client/dist/
+client/web-build/
+
+# Environment & OS files
+.env
+.env.local
+.DS_Store
+*.log
