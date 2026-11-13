@@ -11,6 +11,7 @@ import {
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
+import { Feather } from "@expo/vector-icons";
 import {
   createBookmarkScrap,
   fetchBookmarks,
@@ -21,53 +22,66 @@ import {
 import { FeedPost } from "../../lib/types";
 import { PhotoCard } from "../../components/PhotoCard";
 
-const LIFE_RHYTHM_BANNERS = [
+type FeatherIconName = React.ComponentProps<typeof Feather>["name"];
+
+const LIFE_RHYTHM_BANNERS: {
+  key: string;
+  shortLabel: string;
+  title: string;
+  subtitle: string;
+  icon: FeatherIconName;
+}[] = [
   {
     key: "all",
+    shortLabel: "전체 시간대",
     title: "지구촌 지금 이 순간",
     subtitle: "8:2 스마트 믹스로 만나는 실시간 라이프 & 문화",
-    emoji: "🌏",
+    icon: "globe",
   },
   {
     key: "morning",
+    shortLabel: "아침 루틴",
     title: "아침 루틴 (Morning Rhythm)",
     subtitle: "도쿄의 산책길부터 스톡홀름의 모닝 피카까지",
-    emoji: "☀️",
+    icon: "sunrise",
   },
   {
     key: "lunch",
+    shortLabel: "오늘의 식탁",
     title: "오늘의 식탁 (Table & Sobremesa)",
     subtitle: "식탁 위에서 피어나는 현지의 대화와 식문화",
-    emoji: "🥘",
+    icon: "coffee",
   },
   {
     key: "evening",
+    shortLabel: "창문 밖",
     title: "창문 밖 & 퇴근길 (Window & Street)",
     subtitle: "노을빛 거리와 퇴근길 포장마차의 따뜻한 온기",
-    emoji: "🌆",
+    icon: "sunset",
   },
   {
     key: "night",
+    shortLabel: "밤의 기록",
     title: "밤의 기록 (Night Reflection)",
     subtitle: "하루의 끝에서 마음을 다정하게 안아주는 표현들",
-    emoji: "🌙",
+    icon: "moon",
   },
 ];
 
 const REGION_FILTER_CHIPS = [
-  { id: "target-lang", label: "🎯 내 학습 언어 (ES)", region: "all", language: "es" },
-  { id: "all", label: "🌍 지구 전체", region: "all", language: "all" },
-  { id: "east-asia", label: "🏮 동아시아", region: "east-asia", language: "all" },
+  { id: "target-lang", label: "내 학습 언어 (ES)", region: "all", language: "es" },
+  { id: "all", label: "지구 전체", region: "all", language: "all" },
+  { id: "east-asia", label: "동아시아", region: "east-asia", language: "all" },
   {
     id: "latin-america",
-    label: "🌵 라틴아메리카",
+    label: "라틴아메리카",
     region: "latin-america",
     language: "all",
   },
-  { id: "nordic", label: "🌲 북유럽", region: "nordic", language: "all" },
+  { id: "nordic", label: "북유럽", region: "nordic", language: "all" },
   {
     id: "mediterranean",
-    label: "🍋 지중해",
+    label: "지중해",
     region: "mediterranean",
     language: "all",
   },
@@ -81,7 +95,6 @@ export default function LifeFeedScreen() {
   const [selectedChipId, setSelectedChipId] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
-  // Bottom sheet state for instant word scrap
   const [scrapModalVisible, setScrapModalVisible] = useState(false);
   const [scrapTarget, setScrapTarget] = useState<{
     word: string;
@@ -106,7 +119,9 @@ export default function LifeFeedScreen() {
     queryFn: fetchDailyPrompt,
   });
 
-  const targetLanguage = (profileData?.user?.target_language || "es").toLowerCase();
+  const targetLanguage = (
+    profileData?.user?.target_language || "es"
+  ).toLowerCase();
   const streakCount = profileData?.user?.streak_count ?? 7;
   const bookmarksCount = bookmarksData?.count ?? 4;
 
@@ -114,7 +129,7 @@ export default function LifeFeedScreen() {
     chip.id === "target-lang"
       ? {
           ...chip,
-          label: `🎯 내 학습 언어 (${targetLanguage.toUpperCase()})`,
+          label: `내 학습 언어 (${targetLanguage.toUpperCase()})`,
           language: targetLanguage,
         }
       : chip
@@ -196,83 +211,100 @@ export default function LifeFeedScreen() {
     LIFE_RHYTHM_BANNERS[0];
 
   return (
-    <View className="flex-1 bg-[#FAF7F2]">
+    <View className="flex-1 bg-[#F6F4EF]">
       {/* Toast Notification for Word Scrap */}
       {toastMessage && (
-        <View className="absolute top-12 left-4 right-4 z-50 bg-stone-900/95 px-4 py-3.5 rounded-2xl flex-row items-center justify-between shadow-lg">
-          <Text className="text-white text-xs font-bold flex-1 mr-2">
-            📌 {toastMessage}
-          </Text>
-          <Pressable
-            onPress={() => {
-              setToastMessage(null);
-              router.push("/(tabs)/study");
-            }}
-            className="bg-amber-400 px-3 py-1.5 rounded-xl"
-          >
-            <Text className="text-stone-950 text-xs font-extrabold">
-              퀴즈 풀기 →
-            </Text>
-          </Pressable>
+        <View className="absolute top-12 left-4 right-4 z-50 items-center">
+          <View className="w-full max-w-[680px] bg-[#161514] px-4 py-3 rounded-2xl flex-row items-center justify-between shadow-lg">
+            <View className="flex-row items-center flex-1 mr-3">
+              <Feather name="check-circle" size={16} color="#F5C26B" />
+              <Text className="text-white text-[13px] font-bold ml-2 flex-1">
+                {toastMessage}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => {
+                setToastMessage(null);
+                router.push("/(tabs)/study");
+              }}
+              className="min-h-[44px] bg-[#F5C26B] px-3.5 rounded-xl flex-row items-center justify-center"
+            >
+              <Text className="text-[#161514] text-xs font-extrabold mr-1">
+                퀴즈 풀기
+              </Text>
+              <Feather name="arrow-right" size={13} color="#161514" />
+            </Pressable>
+          </View>
         </View>
       )}
 
-      {/* Top Lensi Header */}
-      <View className="pt-12 pb-3 px-4 bg-white border-b border-stone-200 flex-row items-center justify-between">
-        <View>
-          <View className="flex-row items-center">
-            <Text className="text-2xl font-black text-stone-900 tracking-tight">
-              Lensi
-            </Text>
-            <View className="ml-2 px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300">
-              <Text className="text-[11px] font-extrabold text-amber-900">
-                8:2 Smart Mix
+      {/* Editorial Sticky Header */}
+      <View className="bg-white border-b border-[#E6E3DC]">
+        <View className="w-full max-w-[680px] self-center pt-12 pb-3.5 px-4 flex-row items-center justify-between">
+          <View className="flex-1 mr-3">
+            <View className="flex-row items-center">
+              <Text className="text-[26px] font-black text-[#161514] tracking-tighter">
+                Lensi
               </Text>
+              <View className="ml-2.5 px-2.5 py-1 rounded-full bg-[#FAF8F4] border border-[#E6E3DC]">
+                <Text className="text-xs font-bold text-[#6E6A63] tracking-wide">
+                  8:2 CURATED
+                </Text>
+              </View>
             </View>
+            <Text className="text-[13px] text-[#6E6A63] mt-0.5">
+              교과서 대신 전 세계 사람들의 오늘을 읽다
+            </Text>
           </View>
-          <Text className="text-xs text-stone-500 mt-0.5">
-            교과서 대신 전 세계 사람들의 오늘을 읽다
-          </Text>
-        </View>
 
-        <Pressable
-          onPress={() => router.push("/(tabs)/study")}
-          className="bg-amber-50 border border-amber-200 px-3.5 py-2 rounded-2xl flex-row items-center"
-        >
-          <Text className="text-xs font-extrabold text-amber-900">
-            🔥 {streakCount}일 스트릭 · 단어장 {bookmarksCount}개
-          </Text>
-        </Pressable>
+          <Pressable
+            onPress={() => router.push("/(tabs)/study")}
+            className="min-h-[44px] bg-[#FAF8F4] border border-[#E6E3DC] px-3.5 rounded-2xl flex-row items-center justify-center"
+          >
+            <Feather name="zap" size={14} color="#C25E00" />
+            <Text className="text-xs font-extrabold text-[#161514] ml-1.5">
+              {streakCount}일
+            </Text>
+            <Text className="text-xs text-[#C8C3B8] mx-1.5">·</Text>
+            <Feather name="bookmark" size={13} color="#161514" />
+            <Text className="text-xs font-bold text-[#6E6A63] ml-1">
+              단어장 {bookmarksCount}
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
       <ScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingBottom: 36 }}
+        contentContainerStyle={{ paddingBottom: 40 }}
       >
-        {/* Time-of-Day Life Rhythm Banner Selector */}
-        <View className="px-4 pt-4">
-          <View className="p-4 rounded-3xl bg-stone-900">
-            <View className="flex-row items-center justify-between mb-2">
-              <Text className="text-amber-300 text-xs font-extrabold uppercase">
-                시간대별 라이프 리듬 배너
+        <View className="w-full max-w-[680px] self-center px-4 pt-5">
+          {/* Time-of-Day Life Rhythm Editorial Card */}
+          <View className="p-5 rounded-[24px] bg-[#161514]">
+            <View className="flex-row items-center justify-between mb-2 flex-wrap gap-2">
+              <Text className="text-xs font-bold text-[#F5C26B] uppercase tracking-widest">
+                LIFE RHYTHM
               </Text>
-              <Text className="text-stone-400 text-[11px]">
+              <Text className="text-xs font-medium text-[#A39E93]">
                 {data?.smart_mix_meta
-                  ? `맞춤 80% (${data.smart_mix_meta.targeted_count}) + 글로벌 황금카드 20% (${data.smart_mix_meta.global_golden_count})`
+                  ? `맞춤 80% (${data.smart_mix_meta.targeted_count}) · 글로벌 픽 20% (${data.smart_mix_meta.global_golden_count})`
                   : "8:2 스마트 믹스 활성"}
               </Text>
             </View>
-            <Text className="text-white text-lg font-extrabold">
-              {activeBanner.emoji} {activeBanner.title}
-            </Text>
-            <Text className="text-stone-300 text-xs mt-1">
+            <View className="flex-row items-center mt-0.5">
+              <Feather name={activeBanner.icon} size={19} color="#F5C26B" />
+              <Text className="text-white text-[18px] font-bold ml-2 tracking-tight">
+                {activeBanner.title}
+              </Text>
+            </View>
+            <Text className="text-[#C8C3B8] text-[14px] mt-1.5 leading-5">
               {activeBanner.subtitle}
             </Text>
 
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              className="mt-3"
+              className="mt-4"
             >
               {LIFE_RHYTHM_BANNERS.map((banner) => {
                 const isSelected = selectedAnchor === banner.key;
@@ -280,25 +312,21 @@ export default function LifeFeedScreen() {
                   <Pressable
                     key={banner.key}
                     onPress={() => setSelectedAnchor(banner.key)}
-                    className={`mr-2 px-3 py-1.5 rounded-full ${
-                      isSelected ? "bg-amber-400" : "bg-stone-800"
+                    className={`min-h-[44px] mr-2 px-3.5 rounded-full flex-row items-center justify-center ${
+                      isSelected ? "bg-[#F5C26B]" : "bg-[#262422]"
                     }`}
                   >
+                    <Feather
+                      name={banner.icon}
+                      size={13}
+                      color={isSelected ? "#161514" : "#C8C3B8"}
+                    />
                     <Text
-                      className={`text-xs font-bold ${
-                        isSelected ? "text-stone-950" : "text-stone-300"
+                      className={`text-[13px] font-bold ml-1.5 ${
+                        isSelected ? "text-[#161514]" : "text-[#E6E3DC]"
                       }`}
                     >
-                      {banner.emoji}{" "}
-                      {banner.key === "all"
-                        ? "전체 시간대"
-                        : banner.key === "morning"
-                        ? "아침 루틴"
-                        : banner.key === "lunch"
-                        ? "오늘의 식탁"
-                        : banner.key === "evening"
-                        ? "창문 밖"
-                        : "밤의 기록"}
+                      {banner.shortLabel}
                     </Text>
                   </Pressable>
                 );
@@ -308,41 +336,43 @@ export default function LifeFeedScreen() {
 
           {/* Daily Global Prompt (BeReal-style shared topic challenge) */}
           {dailyPrompt && (
-            <View className="mt-3 p-4 rounded-3xl bg-amber-50 border-2 border-amber-300">
-              <View className="flex-row items-center justify-between mb-1">
-                <View className="px-2.5 py-0.5 rounded-full bg-amber-400">
-                  <Text className="text-[10px] font-black text-stone-950">
-                    🌍 오늘의 글로벌 동시 챌린지
+            <View className="mt-3.5 p-5 rounded-[24px] bg-white border border-[#E6E3DC]">
+              <View className="flex-row items-center justify-between mb-2 flex-wrap gap-2">
+                <View className="px-3 py-1 rounded-full bg-[#FAF8F4] border border-[#E6E3DC] flex-row items-center">
+                  <Feather name="globe" size={12} color="#C25E00" />
+                  <Text className="text-xs font-extrabold text-[#C25E00] ml-1.5 tracking-wide uppercase">
+                    오늘의 글로벌 동시 챌린지
                   </Text>
                 </View>
-                <Text className="text-[11px] font-bold text-amber-800">
-                  👥 {dailyPrompt.participants.toLocaleString()}명 참여 · +{dailyPrompt.reward_points}P
+                <Text className="text-xs font-bold text-[#6E6A63]">
+                  {dailyPrompt.participants.toLocaleString()}명 참여 · +
+                  {dailyPrompt.reward_points}P
                 </Text>
               </View>
 
-              <Text className="text-sm font-black text-stone-900 mt-1">
+              <Text className="text-[17px] font-bold text-[#161514] mt-1 leading-6">
                 “{dailyPrompt.title}”
               </Text>
-              <Text className="text-xs text-stone-600 mt-0.5 leading-4">
+              <Text className="text-[15px] text-[#6E6A63] mt-1.5 leading-6">
                 {dailyPrompt.prompt_question}
               </Text>
 
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                className="mt-2.5"
+                className="mt-3.5"
               >
                 {Object.entries(dailyPrompt.keywords_by_lang).map(
                   ([lang, phrase]) => (
                     <View
                       key={lang}
-                      className="mr-1.5 px-2.5 py-1 rounded-xl bg-white border border-amber-200"
+                      className="mr-2 px-3 py-2 rounded-xl bg-[#FAF8F4] border border-[#E6E3DC]"
                     >
-                      <Text className="text-[11px] font-bold text-stone-800">
-                        <Text className="text-amber-700 uppercase">
-                          [{lang}]{" "}
+                      <Text className="text-[13px] font-semibold text-[#161514]">
+                        <Text className="text-[#C25E00] font-extrabold uppercase">
+                          {lang}{" "}
                         </Text>
-                        {phrase}
+                        · {phrase}
                       </Text>
                     </View>
                   )
@@ -364,101 +394,107 @@ export default function LifeFeedScreen() {
                     },
                   })
                 }
-                className="mt-3 bg-stone-900 py-2.5 px-4 rounded-2xl flex-row items-center justify-center"
+                className="mt-4 min-h-[48px] bg-[#161514] px-4 rounded-2xl flex-row items-center justify-center"
               >
-                <Text className="text-amber-300 text-xs font-black">
-                  📸 이 주제로 내 일상 기록하고 +{dailyPrompt.reward_points}P 받기 →
+                <Feather name="camera" size={15} color="#F5C26B" />
+                <Text className="text-white text-[14px] font-bold ml-2 mr-1.5">
+                  이 주제로 내 일상 기록하고 +{dailyPrompt.reward_points}P 받기
                 </Text>
+                <Feather name="arrow-right" size={14} color="#F5C26B" />
               </Pressable>
             </View>
           )}
-        </View>
 
-        {/* Horizontal Filter Chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          className="px-4 py-3.5"
-        >
-          {filterChips.map((chip) => {
-            const active = selectedChipId === chip.id;
-            return (
-              <Pressable
-                key={chip.id}
-                onPress={() => setSelectedChipId(chip.id)}
-                className={`mr-2 px-4 py-2 rounded-full border ${
-                  active
-                    ? "bg-stone-900 border-stone-900"
-                    : "bg-white border-stone-200"
-                }`}
-              >
-                <Text
-                  className={`text-xs font-bold ${
-                    active ? "text-white" : "text-stone-700"
+          {/* Horizontal Region / Language Filter Chips */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            className="py-4"
+          >
+            {filterChips.map((chip) => {
+              const active = selectedChipId === chip.id;
+              return (
+                <Pressable
+                  key={chip.id}
+                  onPress={() => setSelectedChipId(chip.id)}
+                  className={`min-h-[44px] mr-2 px-4 rounded-full border items-center justify-center ${
+                    active
+                      ? "bg-[#161514] border-[#161514]"
+                      : "bg-white border-[#E6E3DC]"
                   }`}
                 >
-                  {chip.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+                  <Text
+                    className={`text-[13px] font-bold ${
+                      active ? "text-white" : "text-[#6E6A63]"
+                    }`}
+                  >
+                    {chip.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
-        {/* Real-time Keyword / City / Tag Search Bar */}
-        <View className="px-4 mb-3">
-          <View className="flex-row items-center bg-white border border-stone-200 rounded-2xl px-3.5 py-2">
-            <Text className="text-xs mr-2">🔍</Text>
-            <TextInput
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder="단어, 도시(Seoul, Madrid), #문화태그 검색..."
-              className="flex-1 text-xs text-stone-900"
-            />
-            {searchQuery.length > 0 && (
-              <Pressable onPress={() => setSearchQuery("")} className="pl-2">
-                <Text className="text-xs font-bold text-stone-400">✕</Text>
-              </Pressable>
+          {/* Editorial Search Bar */}
+          <View className="mb-5">
+            <View className="min-h-[48px] flex-row items-center bg-white border border-[#E6E3DC] rounded-2xl px-4">
+              <Feather name="search" size={16} color="#8C877E" />
+              <TextInput
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="단어, 도시(Seoul, Madrid), #문화태그 검색..."
+                placeholderTextColor="#8C877E"
+                className="flex-1 text-[15px] text-[#161514] ml-2.5 py-2"
+              />
+              {searchQuery.length > 0 && (
+                <Pressable
+                  onPress={() => setSearchQuery("")}
+                  className="min-h-[44px] px-2 items-center justify-center"
+                >
+                  <Feather name="x" size={16} color="#6E6A63" />
+                </Pressable>
+              )}
+            </View>
+          </View>
+
+          {/* Photo Cards Feed */}
+          <View>
+            {isLoading ? (
+              <View className="py-16 items-center">
+                <ActivityIndicator size="large" color="#C25E00" />
+                <Text className="text-[15px] text-[#6E6A63] mt-3">
+                  전 세계 라이프 카드를 8:2 스마트 믹스로 불러오는 중...
+                </Text>
+              </View>
+            ) : filteredPosts.length > 0 ? (
+              filteredPosts.map((post) => (
+                <PhotoCard
+                  key={post.id}
+                  post={post}
+                  onScrapWord={handleOpenScrapSheet}
+                />
+              ))
+            ) : (
+              <View className="p-8 rounded-[24px] bg-white border border-[#E6E3DC] items-center">
+                <Text className="text-[16px] font-bold text-[#161514]">
+                  해당 필터의 포스트가 아직 없어요
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    setSelectedChipId("all");
+                    setSelectedAnchor("all");
+                    setSearchQuery("");
+                    refetch();
+                  }}
+                  className="mt-4 min-h-[44px] px-5 rounded-xl bg-[#161514] items-center justify-center"
+                >
+                  <Text className="text-white text-[13px] font-bold">
+                    지구 전체 피드 보기
+                  </Text>
+                </Pressable>
+              </View>
             )}
           </View>
-        </View>
-
-        {/* Photo Cards List */}
-        <View className="px-4">
-          {isLoading ? (
-            <View className="py-16 items-center">
-              <ActivityIndicator size="large" color="#D97706" />
-              <Text className="text-xs text-stone-500 mt-3">
-                전 세계 라이프 카드를 8:2 스마트 믹스로 불러오는 중...
-              </Text>
-            </View>
-          ) : filteredPosts.length > 0 ? (
-            filteredPosts.map((post) => (
-              <PhotoCard
-                key={post.id}
-                post={post}
-                onScrapWord={handleOpenScrapSheet}
-              />
-            ))
-          ) : (
-            <View className="p-8 rounded-3xl bg-white border border-stone-200 items-center">
-              <Text className="text-base font-bold text-stone-800">
-                해당 필터의 포스트가 아직 없어요
-              </Text>
-              <Pressable
-                onPress={() => {
-                  setSelectedChipId("all");
-                  setSelectedAnchor("all");
-                  setSearchQuery("");
-                  refetch();
-                }}
-                className="mt-3 px-4 py-2 rounded-xl bg-amber-500"
-              >
-                <Text className="text-white text-xs font-bold">
-                  지구 전체 피드 보기
-                </Text>
-              </Pressable>
-            </View>
-          )}
         </View>
       </ScrollView>
 
@@ -469,50 +505,58 @@ export default function LifeFeedScreen() {
         animationType="slide"
         onRequestClose={() => setScrapModalVisible(false)}
       >
-        <View className="flex-1 bg-black/50 justify-end">
-          <View className="bg-white rounded-t-3xl p-6">
-            <View className="flex-row items-center justify-between mb-3">
-              <Text className="text-base font-extrabold text-stone-900">
-                📌 내 스터디로 즉시 스크랩
-              </Text>
-              <Pressable onPress={() => setScrapModalVisible(false)}>
-                <Text className="text-xs font-bold text-stone-400">닫기 ✕</Text>
+        <View className="flex-1 bg-black/55 justify-end sm:justify-center sm:items-center p-0 sm:p-4">
+          <View className="bg-white w-full max-w-[540px] rounded-t-[28px] sm:rounded-[28px] p-6 border border-[#E6E3DC]">
+            <View className="flex-row items-center justify-between mb-4">
+              <View className="flex-row items-center">
+                <Feather name="bookmark" size={18} color="#C25E00" />
+                <Text className="text-[17px] font-extrabold text-[#161514] ml-2">
+                  내 스터디로 단어 스크랩
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => setScrapModalVisible(false)}
+                className="min-h-[44px] px-3 flex-row items-center justify-center rounded-full bg-[#F6F4EF]"
+              >
+                <Feather name="x" size={16} color="#6E6A63" />
               </Pressable>
             </View>
 
             {scrapTarget && (
               <>
-                <View className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 mb-3">
-                  <Text className="text-xs text-amber-800 font-bold">
-                    선택한 단어 ({scrapTarget.post.city_name})
+                <View className="p-4 rounded-2xl bg-[#FAF8F4] border border-[#E6E3DC] mb-4">
+                  <Text className="text-xs text-[#C25E00] font-bold uppercase tracking-wider">
+                    선택한 단어 · {scrapTarget.post.city_name}
                   </Text>
-                  <Text className="text-xl font-black text-stone-900 mt-0.5">
+                  <Text className="text-[22px] font-black text-[#161514] mt-1">
                     {scrapTarget.word}
                   </Text>
-                  <Text className="text-xs text-stone-600 mt-1.5">
-                    예문: “{scrapTarget.sentence}”
+                  <Text className="text-[15px] text-[#6E6A63] mt-2 leading-6">
+                    “{scrapTarget.sentence}”
                   </Text>
                 </View>
 
-                <Text className="text-xs font-bold text-stone-700 mb-1.5">
+                <Text className="text-[13px] font-bold text-[#161514] mb-1.5">
                   기억할 문화적 맥락 & 의미 메모
                 </Text>
                 <TextInput
                   value={customMeaning}
                   onChangeText={setCustomMeaning}
                   multiline
-                  className="bg-stone-50 border border-stone-200 rounded-2xl p-3 text-xs text-stone-800 mb-4"
+                  placeholderTextColor="#8C877E"
+                  className="bg-[#FAF8F4] border border-[#E6E3DC] rounded-2xl p-3.5 text-[15px] text-[#161514] min-h-[84px] mb-5 leading-6"
                 />
 
                 <Pressable
                   onPress={handleConfirmScrap}
                   disabled={scrapMutation.isPending}
-                  className="bg-amber-500 py-3.5 rounded-2xl items-center"
+                  className="min-h-[48px] bg-[#161514] rounded-2xl items-center justify-center flex-row"
                 >
-                  <Text className="text-stone-950 font-extrabold text-sm">
+                  <Feather name="check" size={16} color="#F5C26B" />
+                  <Text className="text-white font-bold text-[15px] ml-2">
                     {scrapMutation.isPending
                       ? "스크랩 저장 중..."
-                      : "✨ 스크랩하고 3분 복습 퀴즈에 추가하기"}
+                      : "스크랩하고 3분 복습 퀴즈에 추가하기"}
                   </Text>
                 </Pressable>
               </>

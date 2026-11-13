@@ -10,6 +10,7 @@ import {
   Modal,
 } from "react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Feather } from "@expo/vector-icons";
 import {
   createBookmarkScrap,
   fetchBookmarks,
@@ -19,48 +20,52 @@ import {
 import { FeedPost } from "../../lib/types";
 import { PhotoCard } from "../../components/PhotoCard";
 
-const CULTURAL_REGIONS = [
+type FeatherIconName = React.ComponentProps<typeof Feather>["name"];
+
+const CULTURAL_REGIONS: {
+  code: string;
+  name: string;
+  cities: string;
+  badge: string;
+  icon: FeatherIconName;
+}[] = [
   {
     code: "east-asia",
-    name: "동아시아 (East Asia)",
+    name: "동아시아",
     cities: "Seoul · Tokyo · Taipei",
-    emoji: "🏮",
-    accent: "bg-rose-50 border-rose-200",
-    badge: "계절 감각어 & 포장마차 문화",
+    badge: "계절 감각어 & 거리 문화",
+    icon: "sun",
   },
   {
     code: "mediterranean",
-    name: "지중해 (Mediterranean)",
+    name: "지중해",
     cities: "Madrid · Rome · Athens",
-    emoji: "🍋",
-    accent: "bg-amber-50 border-amber-200",
-    badge: "식탁 위의 긴 여운 & 소브레메사",
+    badge: "식탁의 여운 & 소브레메사",
+    icon: "coffee",
   },
   {
     code: "nordic",
-    name: "북유럽 (Nordic)",
-    cities: "Stockholm · Copenhagen · Oslo",
-    emoji: "🌲",
-    accent: "bg-emerald-50 border-emerald-200",
-    badge: "피카(Fika) & 라곰(Lagom) 일상",
+    name: "북유럽",
+    cities: "Stockholm · Oslo · Helsinki",
+    badge: "피카(Fika) & 라곰 일상",
+    icon: "wind",
   },
   {
     code: "latin-america",
-    name: "라틴아메리카 (Latin America)",
+    name: "라틴아메리카",
     cities: "Oaxaca · Rio · Buenos Aires",
-    emoji: "🌵",
-    accent: "bg-orange-50 border-orange-200",
-    badge: "영혼을 안아주는 다정한 어휘",
+    badge: "영혼을 안아주는 다정 어휘",
+    icon: "heart",
   },
 ];
 
 const LANGUAGE_FILTERS = [
-  { code: "all", label: "🌍 전체 언어" },
-  { code: "ko", label: "🇰🇷 KO" },
-  { code: "ja", label: "🇯🇵 JA" },
-  { code: "es", label: "🇪🇸 ES" },
-  { code: "sv", label: "🇸🇪 SV" },
-  { code: "pt", label: "🇧🇷 PT" },
+  { code: "all", label: "전체 언어" },
+  { code: "ko", label: "KO · 한국어" },
+  { code: "ja", label: "JA · 일본어" },
+  { code: "es", label: "ES · 스페인어" },
+  { code: "sv", label: "SV · 스웨덴어" },
+  { code: "pt", label: "PT · 포르투갈어" },
 ];
 
 const CURATED_UNTRANSLATABLE = [
@@ -140,7 +145,7 @@ export default function ExploreScreen() {
     mutationFn: createBookmarkScrap,
     onSuccess: (_, variables) => {
       setScrappedWordToast(
-        `"${variables.saved_word}" 단어가 내 스터디 단어장에 추가되었어요!`
+        `"${variables.saved_word}" 단어가 내 스터디 단어장에 추가되었어요.`
       );
       queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
       queryClient.invalidateQueries({ queryKey: ["studyQuiz"] });
@@ -154,12 +159,12 @@ export default function ExploreScreen() {
   const allBookmarks = bookmarksData?.bookmarks || [];
 
   const PASSPORT_CITIES = [
-    { key: "Seoul", label: "Seoul", flag: "🇰🇷", stampTitle: "붕세권" },
-    { key: "Tokyo", label: "Tokyo", flag: "🇯🇵", stampTitle: "木漏れ日" },
-    { key: "Madrid", label: "Madrid", flag: "🇪🇸", stampTitle: "Sobremesa" },
-    { key: "Stockholm", label: "Stockholm", flag: "🇸🇪", stampTitle: "Fika" },
-    { key: "Oaxaca", label: "Oaxaca", flag: "🇲🇽", stampTitle: "Apapachar" },
-    { key: "Rio", label: "Rio", flag: "🇧🇷", stampTitle: "Saudade" },
+    { key: "Seoul", label: "Seoul", iso: "KR", stampTitle: "붕세권" },
+    { key: "Tokyo", label: "Tokyo", iso: "JP", stampTitle: "木漏れ日" },
+    { key: "Madrid", label: "Madrid", iso: "ES", stampTitle: "Sobremesa" },
+    { key: "Stockholm", label: "Stockholm", iso: "SE", stampTitle: "Fika" },
+    { key: "Oaxaca", label: "Oaxaca", iso: "MX", stampTitle: "Apapachar" },
+    { key: "Rio", label: "Rio", iso: "BR", stampTitle: "Saudade" },
   ];
 
   const passportStamps = useMemo(() => {
@@ -197,7 +202,6 @@ export default function ExploreScreen() {
     );
   }, [allPosts, searchQuery]);
 
-  // Dynamically merge curated collection + golden/untranslatable DB posts
   const untranslatableArchive = useMemo(() => {
     const seenPostIds = new Set<string>();
     const combined = CURATED_UNTRANSLATABLE.map((item) => {
@@ -256,351 +260,433 @@ export default function ExploreScreen() {
   };
 
   return (
-    <View className="flex-1 bg-[#FAF7F2]">
-      {/* Header */}
-      <View className="pt-12 pb-3 px-4 bg-white border-b border-stone-200">
-        <Text className="text-xl font-black text-stone-900">
-          🌍 지구본 & 문화권 탐색
-        </Text>
-        <Text className="text-xs text-stone-500 mt-0.5">
-          대륙별 실시간 라이프 스냅과 번역 불가능한 고유어를 수집해보세요
-        </Text>
+    <View className="flex-1 bg-[#F6F4EF]">
+      {/* Editorial Header */}
+      <View className="bg-white border-b border-[#E6E3DC]">
+        <View className="w-full max-w-[680px] self-center pt-12 pb-3.5 px-4">
+          <Text className="text-xs font-bold text-[#C25E00] uppercase tracking-widest mb-1">
+            CULTURAL ATLAS
+          </Text>
+          <Text className="text-[22px] font-black text-[#161514] tracking-tight">
+            문화권 & 고유어 탐색
+          </Text>
+          <Text className="text-[14px] text-[#6E6A63] mt-0.5">
+            대륙별 실시간 라이프 스냅과 번역 불가능한 고유어를 수집하세요
+          </Text>
 
-        {/* Search & Language Filter Bar */}
-        <View className="mt-3 flex-row items-center bg-stone-50 border border-stone-200 rounded-2xl px-3.5 py-2">
-          <Text className="text-xs mr-2">🔍</Text>
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="도시(Madrid, Tokyo), 고유어, 문화 키워드 검색..."
-            className="flex-1 text-xs text-stone-900"
-          />
-          {searchQuery.length > 0 && (
-            <Pressable onPress={() => setSearchQuery("")} className="pl-2">
-              <Text className="text-xs font-bold text-stone-400">✕</Text>
-            </Pressable>
-          )}
-        </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          className="mt-2.5"
-        >
-          {LANGUAGE_FILTERS.map((lf) => {
-            const active = selectedLang === lf.code;
-            return (
+          {/* Search Bar */}
+          <View className="mt-3.5 min-h-[48px] flex-row items-center bg-[#FAF8F4] border border-[#E6E3DC] rounded-2xl px-4">
+            <Feather name="search" size={16} color="#8C877E" />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="도시(Madrid, Tokyo), 고유어, 문화 키워드 검색..."
+              placeholderTextColor="#8C877E"
+              className="flex-1 text-[15px] text-[#161514] ml-2.5 py-2"
+            />
+            {searchQuery.length > 0 && (
               <Pressable
-                key={lf.code}
-                onPress={() => setSelectedLang(lf.code)}
-                className={`mr-2 px-3 py-1.5 rounded-full border ${
-                  active
-                    ? "bg-stone-900 border-stone-900"
-                    : "bg-white border-stone-200"
-                }`}
+                onPress={() => setSearchQuery("")}
+                className="min-h-[44px] px-2 items-center justify-center"
               >
-                <Text
-                  className={`text-xs font-bold ${
-                    active ? "text-white" : "text-stone-700"
-                  }`}
-                >
-                  {lf.label}
-                </Text>
+                <Feather name="x" size={16} color="#6E6A63" />
               </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
-
-      {scrappedWordToast && (
-        <View className="mx-4 mt-3 px-4 py-2.5 rounded-2xl bg-emerald-800">
-          <Text className="text-white text-xs font-bold">
-            ✨ {scrappedWordToast}
-          </Text>
-        </View>
-      )}
-
-      <ScrollView
-        className="flex-1"
-        contentContainerStyle={{ padding: 16, paddingBottom: 36 }}
-      >
-        {/* Cultural Passport Stamp Book (Slowly-inspired) */}
-        <View className="mb-4 p-4 rounded-3xl bg-white border-2 border-amber-300">
-          <View className="flex-row items-center justify-between mb-1">
-            <Text className="text-sm font-black text-stone-900">
-              🛂 나의 세계 문화 여권 (Cultural Passport)
-            </Text>
-            <View className="px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300">
-              <Text className="text-[11px] font-black text-amber-900">
-                {unlockedPassportCount} / {passportStamps.length} 스탬프 해금
-              </Text>
-            </View>
+            )}
           </View>
-          <Text className="text-[11px] text-stone-500 mb-3">
-            각 도시의 표현을 단어장에 수집할수록 스탬프가 찍혀요! 스탬프를 탭해
-            해당 도시 스냅을 바로 필터링하세요.
-          </Text>
 
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            {passportStamps.map((stamp) => {
-              const active =
-                searchQuery.trim().toLowerCase() === stamp.key.toLowerCase();
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            className="mt-3"
+          >
+            {LANGUAGE_FILTERS.map((lf) => {
+              const active = selectedLang === lf.code;
               return (
                 <Pressable
-                  key={stamp.key}
-                  onPress={() => setSearchQuery(active ? "" : stamp.key)}
-                  className={`mr-2.5 w-24 p-2.5 rounded-2xl items-center border-2 ${
+                  key={lf.code}
+                  onPress={() => setSelectedLang(lf.code)}
+                  className={`min-h-[44px] mr-2 px-4 rounded-full border items-center justify-center ${
                     active
-                      ? "bg-stone-900 border-amber-400"
-                      : stamp.isCollected
-                      ? "bg-amber-50 border-amber-300"
-                      : "bg-stone-50 border-stone-200 opacity-65"
+                      ? "bg-[#161514] border-[#161514]"
+                      : "bg-white border-[#E6E3DC]"
                   }`}
                 >
-                  <Text className="text-2xl mb-1">{stamp.flag}</Text>
                   <Text
-                    className={`text-xs font-black ${
-                      active ? "text-amber-300" : "text-stone-900"
+                    className={`text-[13px] font-bold ${
+                      active ? "text-white" : "text-[#6E6A63]"
                     }`}
                   >
-                    {stamp.label}
-                  </Text>
-                  <Text
-                    className={`text-[10px] font-bold mt-0.5 ${
-                      active
-                        ? "text-stone-300"
-                        : stamp.isCollected
-                        ? "text-emerald-700"
-                        : "text-stone-400"
-                    }`}
-                    numberOfLines={1}
-                  >
-                    {stamp.isCollected ? `✓ ${stamp.stampTitle}` : "🔒 미수집"}
+                    {lf.label}
                   </Text>
                 </Pressable>
               );
             })}
           </ScrollView>
         </View>
+      </View>
 
-        {/* Section 1: Continent / Cultural Region Grid */}
-        <View className="flex-row items-center justify-between mb-2.5">
-          <Text className="text-sm font-extrabold text-stone-900">
-            🗺️ 대륙·문화권 그리드
-          </Text>
-          {selectedRegion !== "all" && (
-            <Pressable onPress={() => setSelectedRegion("all")}>
-              <Text className="text-xs font-bold text-amber-700">
-                전체 문화권 보기
-              </Text>
-            </Pressable>
-          )}
-        </View>
-
-        <View className="flex-row flex-wrap justify-between">
-          {CULTURAL_REGIONS.map((region) => {
-            const active = selectedRegion === region.code;
-            return (
-              <Pressable
-                key={region.code}
-                onPress={() =>
-                  setSelectedRegion(active ? "all" : region.code)
-                }
-                className={`w-[48.5%] p-3.5 rounded-2xl border mb-3 ${
-                  active
-                    ? "bg-stone-900 border-stone-900"
-                    : `${region.accent}`
-                }`}
-              >
-                <Text className="text-2xl mb-1">{region.emoji}</Text>
-                <Text
-                  className={`text-xs font-extrabold ${
-                    active ? "text-white" : "text-stone-900"
-                  }`}
-                >
-                  {region.name}
-                </Text>
-                <Text
-                  className={`text-[11px] mt-0.5 ${
-                    active ? "text-stone-300" : "text-stone-500"
-                  }`}
-                >
-                  {region.cities}
-                </Text>
-                <View
-                  className={`mt-2 px-2 py-1 rounded-lg ${
-                    active ? "bg-amber-400" : "bg-white/80"
-                  }`}
-                >
-                  <Text className="text-[10px] font-bold text-stone-900">
-                    {region.badge}
-                  </Text>
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {/* Section 2: Untranslatable Moments Collection */}
-        <View className="mt-3 mb-4 p-4 rounded-3xl bg-stone-900">
-          <View className="flex-row items-center justify-between mb-1">
-            <Text className="text-amber-300 text-xs font-extrabold uppercase">
-              Curated & Live Golden Archive
-            </Text>
-            <Text className="text-stone-400 text-[11px]">
-              🌟 {untranslatableArchive.length}개 표현
+      {scrappedWordToast && (
+        <View className="w-full max-w-[680px] self-center px-4 mt-3">
+          <View className="px-4 py-3 rounded-2xl bg-[#155E4B] flex-row items-center">
+            <Feather name="check-circle" size={16} color="#FFFFFF" />
+            <Text className="text-white text-[13px] font-bold ml-2">
+              {scrappedWordToast}
             </Text>
           </View>
-          <Text className="text-white text-base font-extrabold mb-1">
-            ✨ 번역 불가능한 고유어 (Untranslatable Moments)
-          </Text>
-          <Text className="text-stone-300 text-xs mb-3">
-            원어민 발음을 바로 듣고 단어장에 수집하거나 상세 문화 카드를 열어보세요
-          </Text>
+        </View>
+      )}
 
-          {untranslatableArchive.map((item) => {
-            const isSpeaking = speakingWord === item.postId + item.word;
-            return (
-              <View
-                key={`${item.postId}-${item.word}`}
-                className="mb-2.5 p-3.5 rounded-2xl bg-stone-800 border border-stone-700"
-              >
-                <View className="flex-row items-center justify-between mb-1">
-                  <Text className="text-amber-300 text-sm font-black flex-1 mr-2">
-                    {item.word}
-                  </Text>
-                  <Text className="text-stone-400 text-[11px]">
-                    {item.lang} · 📍 {item.city}
-                  </Text>
-                </View>
-                <Text className="text-white text-xs leading-5 mb-2">
-                  {item.nuance}
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{ paddingBottom: 42 }}
+      >
+        <View className="w-full max-w-[680px] self-center px-4 pt-5">
+          {/* Cultural Passport Stamp Book (Slowly Editorial Edition) */}
+          <View className="mb-6 p-5 rounded-[24px] bg-[#161514]">
+            <View className="flex-row items-center justify-between mb-1.5 flex-wrap gap-2">
+              <View className="flex-row items-center">
+                <Feather name="award" size={15} color="#F5C26B" />
+                <Text className="text-xs font-bold text-[#F5C26B] uppercase tracking-widest ml-1.5">
+                  CULTURAL PASSPORT
                 </Text>
-                <Text
-                  className="text-stone-400 text-[11px] mb-2.5"
-                  numberOfLines={2}
-                >
-                  “{item.sentence}”
+              </View>
+              <View className="px-3 py-1 rounded-full bg-[#262422] border border-[#3B3834]">
+                <Text className="text-xs font-bold text-[#F5C26B]">
+                  {unlockedPassportCount} / {passportStamps.length} 스탬프 해금
                 </Text>
-                <View className="flex-row flex-wrap items-center justify-between pt-2 border-t border-stone-700">
-                  <View className="flex-row items-center">
-                    <Pressable
-                      onPress={() =>
-                        handlePlayWordAudio(
-                          item.postId + item.word,
-                          item.sentence,
-                          item.langCode,
-                          item.post?.audio_url
-                        )
-                      }
-                      className={`mr-2 px-2.5 py-1.5 rounded-xl border ${
-                        isSpeaking
-                          ? "bg-amber-400 border-amber-300"
-                          : "bg-stone-700 border-stone-600"
-                      }`}
-                    >
+              </View>
+            </View>
+
+            <Text className="text-white text-[18px] font-bold mt-1 tracking-tight">
+              나의 세계 문화 여권
+            </Text>
+            <Text className="text-[#C8C3B8] text-[14px] mt-1 mb-4 leading-5">
+              각 도시의 표현을 단어장에 수집하면 스탬프가 찍힙니다. 도시 카드를
+              탭해 해당 도시 스냅만 필터링해보세요.
+            </Text>
+
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              {passportStamps.map((stamp) => {
+                const active =
+                  searchQuery.trim().toLowerCase() === stamp.key.toLowerCase();
+                return (
+                  <Pressable
+                    key={stamp.key}
+                    onPress={() => setSearchQuery(active ? "" : stamp.key)}
+                    className={`mr-2.5 w-28 min-h-[104px] p-3.5 rounded-2xl justify-between border ${
+                      active
+                        ? "bg-[#F5C26B] border-[#F5C26B]"
+                        : stamp.isCollected
+                        ? "bg-[#242220] border-[#423D36]"
+                        : "bg-[#1C1B19] border-[#2C2A27] opacity-60"
+                    }`}
+                  >
+                    <View className="flex-row items-center justify-between">
                       <Text
-                        className={`text-[11px] font-bold ${
-                          isSpeaking ? "text-stone-950" : "text-white"
+                        className={`text-xs font-black tracking-widest ${
+                          active ? "text-[#161514]" : "text-[#A39E93]"
                         }`}
                       >
-                        {isSpeaking ? "🔊 재생 중..." : "🔊 발음 듣기"}
+                        {stamp.iso}
                       </Text>
-                    </Pressable>
+                      <Feather
+                        name={stamp.isCollected ? "check-circle" : "lock"}
+                        size={14}
+                        color={
+                          active
+                            ? "#161514"
+                            : stamp.isCollected
+                            ? "#86EFAC"
+                            : "#6E6A63"
+                        }
+                      />
+                    </View>
 
-                    {item.post && (
-                      <Pressable
-                        onPress={() => setDetailPost(item.post)}
-                        className="mr-2 px-2.5 py-1.5 rounded-xl bg-stone-700 border border-stone-600"
+                    <View className="mt-2">
+                      <Text
+                        className={`text-[15px] font-bold ${
+                          active ? "text-[#161514]" : "text-white"
+                        }`}
                       >
-                        <Text className="text-stone-200 text-[11px] font-bold">
-                          📖 카드 보기
-                        </Text>
-                      </Pressable>
-                    )}
-                  </View>
-
-                  <Pressable
-                    onPress={() =>
-                      scrapMutation.mutate({
-                        post_id: item.postId,
-                        saved_word: item.word,
-                        saved_sentence: item.sentence,
-                        contextual_meaning: item.nuance,
-                      })
-                    }
-                    className="bg-amber-400 px-3 py-1.5 rounded-xl"
-                  >
-                    <Text className="text-stone-950 text-[11px] font-extrabold">
-                      + 단어장 수집
-                    </Text>
+                        {stamp.label}
+                      </Text>
+                      <Text
+                        className={`text-xs font-semibold mt-0.5 ${
+                          active
+                            ? "text-[#161514]"
+                            : stamp.isCollected
+                            ? "text-[#F5C26B]"
+                            : "text-[#8C877E]"
+                        }`}
+                        numberOfLines={1}
+                      >
+                        {stamp.isCollected ? stamp.stampTitle : "미수집"}
+                      </Text>
+                    </View>
                   </Pressable>
-                </View>
-              </View>
-            );
-          })}
-        </View>
-
-        {/* Section 3: Real-time City Life Snaps */}
-        <View className="flex-row items-center justify-between mb-2.5">
-          <Text className="text-sm font-extrabold text-stone-900">
-            📸 도시별 실시간 라이프 스냅 ({filteredSnaps.length})
-          </Text>
-          <Text className="text-[11px] text-stone-500">
-            카드를 탭해 상세 학습하기
-          </Text>
-        </View>
-
-        {isLoading ? (
-          <ActivityIndicator size="small" color="#D97706" />
-        ) : filteredSnaps.length === 0 ? (
-          <View className="p-6 rounded-2xl bg-white border border-stone-200 items-center">
-            <Text className="text-xs font-bold text-stone-600">
-              검색 조건에 맞는 스냅이 없어요.
-            </Text>
+                );
+              })}
+            </ScrollView>
           </View>
-        ) : (
-          <View className="flex-row flex-wrap justify-between">
-            {filteredSnaps.map((snap) => (
+
+          {/* Continent / Cultural Region Grid */}
+          <View className="flex-row items-center justify-between mb-3">
+            <Text className="text-[17px] font-bold text-[#161514] tracking-tight">
+              문화권별 큐레이션
+            </Text>
+            {selectedRegion !== "all" && (
               <Pressable
-                key={snap.id}
-                onPress={() => setDetailPost(snap)}
-                className="w-[48.5%] mb-3 rounded-2xl overflow-hidden bg-white border border-stone-200 active:opacity-80"
+                onPress={() => setSelectedRegion("all")}
+                className="min-h-[44px] px-3 justify-center"
               >
-                <Image
-                  source={{ uri: snap.image_url }}
-                  className="w-full h-32 bg-stone-200"
-                  resizeMode="cover"
-                />
-                <View className="p-2.5">
+                <Text className="text-[13px] font-bold text-[#C25E00]">
+                  전체 문화권 보기
+                </Text>
+              </Pressable>
+            )}
+          </View>
+
+          <View className="flex-row flex-wrap justify-between">
+            {CULTURAL_REGIONS.map((region) => {
+              const active = selectedRegion === region.code;
+              return (
+                <Pressable
+                  key={region.code}
+                  onPress={() =>
+                    setSelectedRegion(active ? "all" : region.code)
+                  }
+                  className={`w-[48.5%] min-h-[124px] p-4 rounded-[20px] border mb-3 justify-between ${
+                    active
+                      ? "bg-[#161514] border-[#161514]"
+                      : "bg-white border-[#E6E3DC]"
+                  }`}
+                >
                   <View className="flex-row items-center justify-between">
-                    <Text className="text-[11px] font-bold text-amber-800">
-                      📍 {snap.city_name}
-                    </Text>
-                    {snap.is_golden_card && (
-                      <Text className="text-[10px]">🌟</Text>
-                    )}
+                    <View
+                      className={`w-9 h-9 rounded-full items-center justify-center ${
+                        active ? "bg-[#262422]" : "bg-[#FAF8F4]"
+                      }`}
+                    >
+                      <Feather
+                        name={region.icon}
+                        size={16}
+                        color={active ? "#F5C26B" : "#C25E00"}
+                      />
+                    </View>
                   </View>
-                  <Text
-                    className="text-xs font-extrabold text-stone-900 mt-1"
-                    numberOfLines={1}
-                  >
-                    {snap.key_word}
+
+                  <View className="mt-2.5">
+                    <Text
+                      className={`text-[15px] font-bold ${
+                        active ? "text-white" : "text-[#161514]"
+                      }`}
+                    >
+                      {region.name}
+                    </Text>
+                    <Text
+                      className={`text-xs mt-0.5 ${
+                        active ? "text-[#C8C3B8]" : "text-[#6E6A63]"
+                      }`}
+                      numberOfLines={1}
+                    >
+                      {region.cities}
+                    </Text>
+                    <Text
+                      className={`text-xs font-semibold mt-2 ${
+                        active ? "text-[#F5C26B]" : "text-[#8C877E]"
+                      }`}
+                      numberOfLines={1}
+                    >
+                      {region.badge}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {/* Untranslatable Moments Collection */}
+          <View className="mt-4 mb-6 p-5 rounded-[24px] bg-white border border-[#E6E3DC]">
+            <View className="flex-row items-center justify-between mb-1.5 flex-wrap gap-2">
+              <Text className="text-xs font-bold text-[#C25E00] uppercase tracking-widest">
+                UNTRANSLATABLE ARCHIVE
+              </Text>
+              <Text className="text-xs font-bold text-[#6E6A63]">
+                {untranslatableArchive.length}개 표현
+              </Text>
+            </View>
+            <Text className="text-[18px] font-bold text-[#161514] mb-1">
+              번역 불가능한 고유어 컬렉션
+            </Text>
+            <Text className="text-[14px] text-[#6E6A63] mb-4 leading-5">
+              다른 언어로 직역할 수 없는 각 문화권의 고유한 감각어입니다.
+            </Text>
+
+            {untranslatableArchive.map((item) => {
+              const isSpeaking = speakingWord === item.postId + item.word;
+              return (
+                <View
+                  key={`${item.postId}-${item.word}`}
+                  className="mb-3 p-4 rounded-2xl bg-[#FAF8F4] border border-[#E6E3DC]"
+                >
+                  <View className="flex-row items-center justify-between mb-1.5 flex-wrap gap-1">
+                    <Text className="text-[#161514] text-[17px] font-black flex-1 mr-2">
+                      {item.word}
+                    </Text>
+                    <Text className="text-[#6E6A63] text-xs font-semibold">
+                      {item.lang} · {item.city}
+                    </Text>
+                  </View>
+                  <Text className="text-[#2C2A27] text-[15px] leading-6 mb-2">
+                    {item.nuance}
                   </Text>
                   <Text
-                    className="text-[11px] text-stone-500 mt-0.5"
+                    className="text-[#6E6A63] text-[14px] leading-5 mb-3"
                     numberOfLines={2}
                   >
-                    {snap.caption}
+                    “{item.sentence}”
                   </Text>
-                  <Text className="text-[10px] font-bold text-amber-700 mt-1.5">
-                    탭하여 발음 · 번역 보기 →
-                  </Text>
+                  <View className="flex-row flex-wrap items-center justify-between pt-3 border-t border-[#E6E3DC]">
+                    <View className="flex-row items-center flex-wrap">
+                      <Pressable
+                        onPress={() =>
+                          handlePlayWordAudio(
+                            item.postId + item.word,
+                            item.sentence,
+                            item.langCode,
+                            item.post?.audio_url
+                          )
+                        }
+                        className={`min-h-[44px] mr-2 mb-1 px-3.5 rounded-xl border flex-row items-center justify-center ${
+                          isSpeaking
+                            ? "bg-[#161514] border-[#161514]"
+                            : "bg-white border-[#E6E3DC]"
+                        }`}
+                      >
+                        <Feather
+                          name="volume-2"
+                          size={14}
+                          color={isSpeaking ? "#F5C26B" : "#161514"}
+                        />
+                        <Text
+                          className={`text-xs font-bold ml-1.5 ${
+                            isSpeaking ? "text-white" : "text-[#161514]"
+                          }`}
+                        >
+                          {isSpeaking ? "재생 중" : "발음 듣기"}
+                        </Text>
+                      </Pressable>
+
+                      {item.post && (
+                        <Pressable
+                          onPress={() => setDetailPost(item.post)}
+                          className="min-h-[44px] mr-2 mb-1 px-3.5 rounded-xl bg-white border border-[#E6E3DC] flex-row items-center justify-center"
+                        >
+                          <Feather name="book-open" size={14} color="#6E6A63" />
+                          <Text className="text-[#161514] text-xs font-bold ml-1.5">
+                            원본 카드
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+
+                    <Pressable
+                      onPress={() =>
+                        scrapMutation.mutate({
+                          post_id: item.postId,
+                          saved_word: item.word,
+                          saved_sentence: item.sentence,
+                          contextual_meaning: item.nuance,
+                        })
+                      }
+                      className="min-h-[44px] mb-1 bg-[#161514] px-4 rounded-xl flex-row items-center justify-center"
+                    >
+                      <Feather name="plus" size={14} color="#F5C26B" />
+                      <Text className="text-white text-xs font-bold ml-1">
+                        단어장 수집
+                      </Text>
+                    </Pressable>
+                  </View>
                 </View>
-              </Pressable>
-            ))}
+              );
+            })}
           </View>
-        )}
+
+          {/* Real-time City Life Snaps */}
+          <View className="flex-row items-center justify-between mb-3">
+            <Text className="text-[17px] font-bold text-[#161514] tracking-tight">
+              도시별 실시간 라이프 스냅 ({filteredSnaps.length})
+            </Text>
+            <Text className="text-xs font-medium text-[#6E6A63]">
+              카드를 탭해 상세 학습
+            </Text>
+          </View>
+
+          {isLoading ? (
+            <ActivityIndicator size="small" color="#C25E00" />
+          ) : filteredSnaps.length === 0 ? (
+            <View className="p-8 rounded-[20px] bg-white border border-[#E6E3DC] items-center">
+              <Text className="text-[15px] font-semibold text-[#6E6A63]">
+                검색 조건에 맞는 스냅이 없습니다.
+              </Text>
+            </View>
+          ) : (
+            <View className="flex-row flex-wrap justify-between">
+              {filteredSnaps.map((snap) => (
+                <Pressable
+                  key={snap.id}
+                  onPress={() => setDetailPost(snap)}
+                  className="w-[48.5%] mb-3.5 rounded-[20px] overflow-hidden bg-white border border-[#E6E3DC] active:opacity-85"
+                >
+                  <Image
+                    source={{ uri: snap.image_url }}
+                    className="w-full h-36 bg-[#EFECE4]"
+                    resizeMode="cover"
+                  />
+                  <View className="p-3.5">
+                    <View className="flex-row items-center justify-between">
+                      <View className="flex-row items-center flex-1 mr-1">
+                        <Feather name="map-pin" size={12} color="#C25E00" />
+                        <Text
+                          className="text-xs font-bold text-[#C25E00] ml-1"
+                          numberOfLines={1}
+                        >
+                          {snap.city_name}
+                        </Text>
+                      </View>
+                      {snap.is_golden_card && (
+                        <Feather name="award" size={13} color="#C25E00" />
+                      )}
+                    </View>
+                    <Text
+                      className="text-[16px] font-bold text-[#161514] mt-1.5"
+                      numberOfLines={1}
+                    >
+                      {snap.key_word}
+                    </Text>
+                    <Text
+                      className="text-[13px] text-[#6E6A63] mt-1 leading-5"
+                      numberOfLines={2}
+                    >
+                      {snap.caption}
+                    </Text>
+                    <View className="flex-row items-center mt-2.5">
+                      <Text className="text-xs font-bold text-[#161514]">
+                        발음 · 번역 보기
+                      </Text>
+                      <Feather
+                        name="arrow-right"
+                        size={12}
+                        color="#161514"
+                        style={{ marginLeft: 4 }}
+                      />
+                    </View>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </View>
       </ScrollView>
 
       {/* Interactive Snap Detail Modal */}
@@ -610,17 +696,23 @@ export default function ExploreScreen() {
         animationType="slide"
         onRequestClose={() => setDetailPost(null)}
       >
-        <View className="flex-1 bg-black/60 justify-end">
-          <View className="bg-[#FAF7F2] rounded-t-3xl max-h-[90%]">
-            <View className="flex-row items-center justify-between px-5 py-4 bg-white rounded-t-3xl border-b border-stone-200">
-              <Text className="text-sm font-black text-stone-900">
-                🌍 라이프 스냅 상세 보기 · {detailPost?.city_name}
-              </Text>
+        <View className="flex-1 bg-black/60 justify-end sm:justify-center sm:items-center p-0 sm:p-4">
+          <View className="bg-[#F6F4EF] w-full max-w-[680px] rounded-t-[28px] sm:rounded-[28px] max-h-[90%] overflow-hidden">
+            <View className="flex-row items-center justify-between px-5 py-4 bg-white border-b border-[#E6E3DC]">
+              <View className="flex-row items-center flex-1 mr-2">
+                <Feather name="map-pin" size={16} color="#C25E00" />
+                <Text className="text-[15px] font-bold text-[#161514] ml-2">
+                  라이프 스냅 · {detailPost?.city_name}
+                </Text>
+              </View>
               <Pressable
                 onPress={() => setDetailPost(null)}
-                className="px-3 py-1 rounded-full bg-stone-100"
+                className="min-h-[44px] px-3.5 rounded-full bg-[#F6F4EF] flex-row items-center justify-center"
               >
-                <Text className="text-xs font-bold text-stone-700">닫기 ✕</Text>
+                <Feather name="x" size={16} color="#161514" />
+                <Text className="text-xs font-bold text-[#161514] ml-1">
+                  닫기
+                </Text>
               </Pressable>
             </View>
             <ScrollView className="p-4">
