@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -6,6 +6,8 @@ import {
   Pressable,
   Image,
   ActivityIndicator,
+  TextInput,
+  Modal,
 } from "react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
@@ -17,13 +19,23 @@ import Animated, {
   withTiming,
   withSpring,
 } from "react-native-reanimated";
-import { completeStudySession, fetchStudyQuiz } from "../../lib/api";
+import {
+  completeStudySession,
+  createBookmarkScrap,
+  deleteBookmark,
+  fetchBookmarks,
+  fetchStudyQuiz,
+  playVoiceOrSpeak,
+} from "../../lib/api";
 import { CompleteStudyResponse } from "../../lib/types";
 
 export default function StudyPipelineScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
+  const [subTab, setSubTab] = useState<"quiz" | "vocab">("quiz");
+
+  // Quiz state
   const [currentIdx, setCurrentIdx] = useState(0);
   const [selectedOptionIdx, setSelectedOptionIdx] = useState<number | null>(
     null
@@ -32,6 +44,17 @@ export default function StudyPipelineScreen() {
   const [correctCount, setCorrectCount] = useState(0);
   const [completedResult, setCompletedResult] =
     useState<CompleteStudyResponse | null>(null);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+
+  // Vocab list state
+  const [vocabSearch, setVocabSearch] = useState("");
+  const [vocabFilter, setVocabFilter] = useState<"all" | "pending" | "mastered">(
+    "all"
+  );
+  const [addWordModalVisible, setAddWordModalVisible] = useState(false);
+  const [newWord, setNewWord] = useState("");
+  const [newSentence, setNewSentence] = useState("");
+  const [newMeaning, setNewMeaning] = useState("");
 
   const cardShake = useSharedValue(0);
   const cardScale = useSharedValue(1);
@@ -45,6 +68,11 @@ export default function StudyPipelineScreen() {
     queryFn: fetchStudyQuiz,
   });
 
+  const { data: bookmarksData, isLoading: loadingBookmarks } = useQuery({
+    queryKey: ["bookmarks"],
+    queryFn: () => fetchBookmarks(),
+  });
+
   const completeMutation = useMutation({
     mutationFn: completeStudySession,
     onSuccess: (res) => {
@@ -53,12 +81,70 @@ export default function StudyPipelineScreen() {
       );
       setCompletedResult(res);
       queryClient.invalidateQueries({ queryKey: ["studyQuiz"] });
+      queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
       queryClient.invalidateQueries({ queryKey: ["userProfile"] });
+    },
+  });
+
+  const deleteBookmarkMutation = useMutation({
+    mutationFn: (id: string) => deleteBookmark(id),
+    onSuccess: () => {
+      Haptics.selectionAsync().catch(() => {});
+      queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
+      queryClient.invalidateQueries({ queryKey: ["studyQuiz"] });
+      queryClient.invalidateQueries({ queryKey: ["userProfile"] });
+    },
+  });
+
+  const addBookmarkMutation = useMutation({
+    mutationFn: createBookmarkScrap,
+    onSuccess: () => {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+        () => {}
+      );
+      setAddWordModalVisible(false);
+      setNewWord("");
+      setNewSentence("");
+      setNewMeaning("");
+      queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
+      queryClient.invalidateQueries({ queryKey: ["studyQuiz"] });
     },
   });
 
   const questions = data?.quiz || [];
   const currentQuestion = questions[currentIdx];
+  const bookmarks = bookmarksData?.bookmarks || [];
+
+  const filteredBookmarks = useMemo(() => {
+    const q = vocabSearch.trim().toLowerCase();
+    return bookmarks.filter((b) => {
+      if (vocabFilter === "pending" && b.is_reviewed) return false;
+      if (vocabFilter === "mastered" && !b.is_reviewed) return false;
+      if (!q) return true;
+      return (
+        b.saved_word.toLowerCase().includes(q) ||
+        b.saved_sentence.toLowerCase().includes(q) ||
+        b.contextual_meaning.toLowerCase().includes(q) ||
+        b.post_city_name.toLowerCase().includes(q)
+      );
+    });
+  }, [bookmarks, vocabFilter, vocabSearch]);
+
+  const handlePlayAudio = (
+    key: string,
+    text: string,
+    langCode: string,
+    audioUrl?: string | null
+  ) => {
+    Haptics.selectionAsync().catch(() => {});
+    playVoiceOrSpeak({
+      audioUrl,
+      text,
+      langCode,
+      onStart: () => setSpeakingId(key),
+      onEnd: () => setSpeakingId(null),
+    });
+  };
 
   const handleSelectOption = (idx: number) => {
     if (isAnswerChecked || !currentQuestion) return;
@@ -112,30 +198,75 @@ export default function StudyPipelineScreen() {
     refetch();
   };
 
+  const handleCreateCustomBookmark = () => {
+    if (!newWord.trim() || !newSentence.trim()) return;
+    addBookmarkMutation.mutate({
+      post_id: "",
+      saved_word: newWord.trim(),
+      saved_sentence: newSentence.trim(),
+      contextual_meaning:
+        newMeaning.trim() || "내 스터디 단어장에 직접 추가한 표현",
+    });
+  };
+
   return (
     <View className="flex-1 bg-[#FAF7F2]">
       {/* Top Streak Counter & Collected Words Header */}
-      <View className="pt-12 pb-3.5 px-4 bg-white border-b border-stone-200 flex-row items-center justify-between">
-        <View>
-          <Text className="text-xl font-black text-stone-900">
-            🔥 나의 스터디 파이프라인
-          </Text>
-          <Text className="text-xs text-stone-500 mt-0.5">
-            피드에서 스크랩한 실제 사진과 문장으로 3분 복습 루프를 완성하세요
-          </Text>
+      <View className="pt-12 pb-3 px-4 bg-white border-b border-stone-200">
+        <View className="flex-row items-center justify-between">
+          <View className="flex-1 mr-2">
+            <Text className="text-xl font-black text-stone-900">
+              🔥 나의 스터디 파이프라인
+            </Text>
+            <Text className="text-xs text-stone-500 mt-0.5">
+              피드에서 스크랩한 실제 사진과 문장으로 3분 복습 루프를 완성하세요
+            </Text>
+          </View>
+
+          <View className="flex-row items-center">
+            <View className="px-3 py-1.5 rounded-2xl bg-amber-100 border border-amber-300">
+              <Text className="text-xs font-black text-amber-900">
+                🔥 {completedResult?.streak_count ?? data?.streak_count ?? 7}일
+              </Text>
+            </View>
+            <View className="ml-1.5 px-3 py-1.5 rounded-2xl bg-stone-900">
+              <Text className="text-xs font-extrabold text-white">
+                📌 {bookmarks.length || data?.collected_words_count || 0}단어
+              </Text>
+            </View>
+          </View>
         </View>
 
-        <View className="flex-row items-center space-x-2">
-          <View className="px-3 py-1.5 rounded-2xl bg-amber-100 border border-amber-300">
-            <Text className="text-xs font-black text-amber-900">
-              🔥 {completedResult?.streak_count ?? data?.streak_count ?? 7}일
+        {/* Sub-Tab Switcher: 3분 복습 퀴즈 vs 내 스크랩 단어장 */}
+        <View className="flex-row bg-stone-100 p-1 rounded-2xl mt-3">
+          <Pressable
+            onPress={() => setSubTab("quiz")}
+            className={`flex-1 py-2 rounded-xl items-center ${
+              subTab === "quiz" ? "bg-white" : "bg-transparent"
+            }`}
+          >
+            <Text
+              className={`text-xs font-extrabold ${
+                subTab === "quiz" ? "text-stone-900" : "text-stone-500"
+              }`}
+            >
+              🎯 3분 복습 퀴즈
             </Text>
-          </View>
-          <View className="ml-1.5 px-3 py-1.5 rounded-2xl bg-stone-900">
-            <Text className="text-xs font-extrabold text-white">
-              📌 수집 {data?.collected_words_count ?? 4}단어
+          </Pressable>
+          <Pressable
+            onPress={() => setSubTab("vocab")}
+            className={`flex-1 py-2 rounded-xl items-center ${
+              subTab === "vocab" ? "bg-white" : "bg-transparent"
+            }`}
+          >
+            <Text
+              className={`text-xs font-extrabold ${
+                subTab === "vocab" ? "text-amber-800" : "text-stone-500"
+              }`}
+            >
+              📚 내 스크랩 단어장 ({bookmarks.length})
             </Text>
-          </View>
+          </Pressable>
         </View>
       </View>
 
@@ -143,7 +274,179 @@ export default function StudyPipelineScreen() {
         className="flex-1"
         contentContainerStyle={{ padding: 16, paddingBottom: 38 }}
       >
-        {isLoading ? (
+        {subTab === "vocab" ? (
+          /* Vocabulary Book Tab */
+          <View>
+            <View className="flex-row items-center justify-between mb-3">
+              <View className="flex-1 flex-row items-center bg-white border border-stone-200 rounded-2xl px-3.5 py-2 mr-2">
+                <Text className="text-xs mr-2">🔍</Text>
+                <TextInput
+                  value={vocabSearch}
+                  onChangeText={setVocabSearch}
+                  placeholder="저장한 단어, 문장, 도시 검색..."
+                  className="flex-1 text-xs text-stone-900"
+                />
+              </View>
+              <Pressable
+                onPress={() => setAddWordModalVisible(true)}
+                className="px-3.5 py-2.5 rounded-2xl bg-amber-500"
+              >
+                <Text className="text-stone-950 text-xs font-black">
+                  ➕ 직접 추가
+                </Text>
+              </Pressable>
+            </View>
+
+            {/* Filter Chips */}
+            <View className="flex-row mb-3">
+              {[
+                { key: "all", label: `전체 (${bookmarks.length})` },
+                {
+                  key: "pending",
+                  label: `🌱 복습 필요 (${
+                    bookmarks.filter((b) => !b.is_reviewed).length
+                  })`,
+                },
+                {
+                  key: "mastered",
+                  label: `✅ 복습 완료 (${
+                    bookmarks.filter((b) => b.is_reviewed).length
+                  })`,
+                },
+              ].map((chip) => (
+                <Pressable
+                  key={chip.key}
+                  onPress={() => setVocabFilter(chip.key as any)}
+                  className={`mr-2 px-3 py-1.5 rounded-full border ${
+                    vocabFilter === chip.key
+                      ? "bg-stone-900 border-stone-900"
+                      : "bg-white border-stone-200"
+                  }`}
+                >
+                  <Text
+                    className={`text-xs font-bold ${
+                      vocabFilter === chip.key ? "text-white" : "text-stone-600"
+                    }`}
+                  >
+                    {chip.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            {loadingBookmarks ? (
+              <ActivityIndicator size="small" color="#D97706" />
+            ) : filteredBookmarks.length === 0 ? (
+              <View className="p-8 rounded-3xl bg-white border border-stone-200 items-center">
+                <Text className="text-sm font-bold text-stone-700">
+                  조건에 맞는 스크랩 단어가 아직 없어요
+                </Text>
+                <Text className="text-xs text-stone-500 mt-1 text-center">
+                  피드나 탐색 탭에서 마음에 드는 단어를 탭하거나 직접 추가해보세요!
+                </Text>
+              </View>
+            ) : (
+              filteredBookmarks.map((b) => {
+                const isSpeaking = speakingId === `vocab-${b.id}`;
+                return (
+                  <View
+                    key={b.id}
+                    className="mb-3 rounded-3xl bg-white border border-stone-200 overflow-hidden"
+                  >
+                    <View className="flex-row p-3.5">
+                      {b.post_image_url ? (
+                        <Image
+                          source={{ uri: b.post_image_url }}
+                          className="w-20 h-20 rounded-2xl bg-stone-200 mr-3"
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <View className="w-20 h-20 rounded-2xl bg-amber-100 items-center justify-center mr-3">
+                          <Text className="text-2xl">📝</Text>
+                        </View>
+                      )}
+
+                      <View className="flex-1">
+                        <View className="flex-row items-center justify-between">
+                          <Text className="text-base font-black text-stone-900 flex-1 mr-2">
+                            {b.saved_word}
+                          </Text>
+                          <View
+                            className={`px-2 py-0.5 rounded-full ${
+                              b.is_reviewed ? "bg-emerald-100" : "bg-amber-100"
+                            }`}
+                          >
+                            <Text
+                              className={`text-[10px] font-extrabold ${
+                                b.is_reviewed
+                                  ? "text-emerald-800"
+                                  : "text-amber-900"
+                              }`}
+                            >
+                              Lv.{b.mastery_level}{" "}
+                              {b.is_reviewed ? "· 완료" : "· 미복습"}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <Text className="text-[11px] text-stone-500 mt-0.5">
+                          {(b.post_language_code || "es").toUpperCase()} ·{" "}
+                          {b.post_city_name || "나의 단어장"}
+                        </Text>
+
+                        <Text className="text-xs text-stone-800 font-medium mt-1.5">
+                          “{b.saved_sentence}”
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View className="px-3.5 pb-3.5">
+                      <View className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-100 mb-2.5">
+                        <Text className="text-xs text-stone-700 leading-4">
+                          💡 {b.contextual_meaning}
+                        </Text>
+                      </View>
+
+                      <View className="flex-row items-center justify-between">
+                        <Pressable
+                          onPress={() =>
+                            handlePlayAudio(
+                              `vocab-${b.id}`,
+                              `${b.saved_word}. ${b.saved_sentence}`,
+                              b.post_language_code || "es",
+                              b.post_audio_url
+                            )
+                          }
+                          className={`px-3 py-1.5 rounded-xl border ${
+                            isSpeaking
+                              ? "bg-amber-400 border-amber-500"
+                              : "bg-stone-100 border-stone-200"
+                          }`}
+                        >
+                          <Text className="text-xs font-extrabold text-stone-900">
+                            {isSpeaking
+                              ? "🔊 발음 재생 중..."
+                              : "🔊 원어민 발음 듣기"}
+                          </Text>
+                        </Pressable>
+
+                        <Pressable
+                          onPress={() => deleteBookmarkMutation.mutate(b.id)}
+                          disabled={deleteBookmarkMutation.isPending}
+                          className="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200"
+                        >
+                          <Text className="text-xs font-bold text-rose-700">
+                            🗑️ 삭제
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </View>
+        ) : isLoading ? (
           <View className="py-16 items-center">
             <ActivityIndicator size="large" color="#D97706" />
             <Text className="text-xs text-stone-500 mt-3">
@@ -260,16 +563,46 @@ export default function StudyPipelineScreen() {
               ) : null}
 
               <View className="p-4">
-                {currentQuestion.type === "audio_select" && (
-                  <View className="mb-3 p-3 rounded-2xl bg-stone-900 flex-row items-center justify-between">
-                    <Text className="text-amber-300 text-xs font-extrabold">
-                      🔊 원어민 10초 보이스 노트 발음 힌트
-                    </Text>
-                    <Text className="text-white text-xs font-bold">
-                      [{currentQuestion.language_code.toUpperCase()}] 재생됨 ♫
-                    </Text>
-                  </View>
-                )}
+                <Pressable
+                  onPress={() =>
+                    handlePlayAudio(
+                      `quiz-${currentQuestion.id}`,
+                      currentQuestion.type === "audio_select"
+                        ? currentQuestion.saved_sentence
+                        : `${currentQuestion.saved_word}. ${currentQuestion.saved_sentence}`,
+                      currentQuestion.language_code,
+                      currentQuestion.audio_url
+                    )
+                  }
+                  className={`mb-3 p-3 rounded-2xl flex-row items-center justify-between ${
+                    currentQuestion.type === "audio_select"
+                      ? "bg-stone-900"
+                      : "bg-amber-50 border border-amber-200"
+                  }`}
+                >
+                  <Text
+                    className={`text-xs font-extrabold ${
+                      currentQuestion.type === "audio_select"
+                        ? "text-amber-300"
+                        : "text-amber-900"
+                    }`}
+                  >
+                    {speakingId === `quiz-${currentQuestion.id}`
+                      ? "🔊 원어민 발음 재생 중..."
+                      : currentQuestion.type === "audio_select"
+                      ? "🔊 탭해서 원어민 보이스 노트 발음 듣기"
+                      : "🔊 예문 원어민 발음 들어보기"}
+                  </Text>
+                  <Text
+                    className={`text-xs font-bold ${
+                      currentQuestion.type === "audio_select"
+                        ? "text-white"
+                        : "text-amber-800"
+                    }`}
+                  >
+                    [{currentQuestion.language_code.toUpperCase()}] ▶
+                  </Text>
+                </Pressable>
 
                 <Text className="text-base font-black text-stone-900 mb-3">
                   Q. {currentQuestion.prompt}
@@ -349,6 +682,71 @@ export default function StudyPipelineScreen() {
           </View>
         ) : null}
       </ScrollView>
+
+      {/* Add Custom Bookmark Modal */}
+      <Modal
+        visible={addWordModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setAddWordModalVisible(false)}
+      >
+        <View className="flex-1 bg-black/50 justify-end">
+          <View className="bg-white rounded-t-3xl p-6">
+            <View className="flex-row items-center justify-between mb-3">
+              <Text className="text-base font-black text-stone-900">
+                ➕ 내 단어장에 표현 직접 추가
+              </Text>
+              <Pressable onPress={() => setAddWordModalVisible(false)}>
+                <Text className="text-xs font-bold text-stone-400">닫기 ✕</Text>
+              </Pressable>
+            </View>
+
+            <Text className="text-xs font-bold text-stone-700 mb-1">
+              저장할 단어 / 핵심 표현
+            </Text>
+            <TextInput
+              value={newWord}
+              onChangeText={setNewWord}
+              placeholder="예: Lagom / 눈치 / Sobremesa"
+              className="bg-stone-50 border border-stone-200 rounded-2xl px-3.5 py-2.5 text-sm font-bold text-stone-900 mb-3"
+            />
+
+            <Text className="text-xs font-bold text-stone-700 mb-1">
+              기억하고 싶은 예문
+            </Text>
+            <TextInput
+              value={newSentence}
+              onChangeText={setNewSentence}
+              placeholder="예: Inte för mycket, inte för lite — lagom är bäst."
+              multiline
+              className="bg-stone-50 border border-stone-200 rounded-2xl px-3.5 py-2.5 text-xs text-stone-900 mb-3"
+            />
+
+            <Text className="text-xs font-bold text-stone-700 mb-1">
+              뜻 & 문화적 뉘앙스 메모
+            </Text>
+            <TextInput
+              value={newMeaning}
+              onChangeText={setNewMeaning}
+              placeholder="예: 넘치지도 부족하지도 않은 딱 알맞은 균형 상태"
+              multiline
+              className="bg-stone-50 border border-stone-200 rounded-2xl px-3.5 py-2.5 text-xs text-stone-900 mb-4"
+            />
+
+            <Pressable
+              onPress={handleCreateCustomBookmark}
+              disabled={addBookmarkMutation.isPending}
+              className="bg-amber-500 py-3.5 rounded-2xl items-center"
+            >
+              <Text className="text-stone-950 font-black text-sm">
+                {addBookmarkMutation.isPending
+                  ? "저장 중..."
+                  : "📌 단어장에 저장하고 퀴즈에 반영하기"}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

@@ -7,7 +7,6 @@ import {
   TextInput,
   ActivityIndicator,
 } from "react-native";
-import { Audio } from "expo-av";
 import * as Haptics from "expo-haptics";
 import Animated, {
   useSharedValue,
@@ -22,9 +21,12 @@ import {
   GentlePolish,
 } from "../lib/types";
 import {
+  playVoiceOrSpeak,
   requestContextualTranslate,
   sendThanksStamp,
+  stopVoiceOrSpeak,
   submitGentlePolish,
+  upvoteGentlePolish,
 } from "../lib/api";
 
 interface PhotoCardProps {
@@ -34,7 +36,6 @@ interface PhotoCardProps {
 
 export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-  const [soundObj, setSoundObj] = useState<Audio.Sound | null>(null);
   const [translation, setTranslation] =
     useState<ContextualTranslateResponse | null>(null);
   const [loadingTranslate, setLoadingTranslate] = useState(false);
@@ -53,7 +54,15 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
   const [localPolishes, setLocalPolishes] = useState<GentlePolish[]>(
     post.polishes || []
   );
+  const [upvotedPolishIds, setUpvotedPolishIds] = useState<string[]>([]);
   const [submittingPolish, setSubmittingPolish] = useState(false);
+
+  useEffect(() => {
+    setThanksCount(post.thanks_stamp_count);
+    setLocalPolishes(post.polishes || []);
+    setTranslation(null);
+    setHasThanked(false);
+  }, [post.id, post.thanks_stamp_count, post.polishes]);
 
   // Waveform animation shared value
   const waveScale = useSharedValue(1);
@@ -75,11 +84,9 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
 
   useEffect(() => {
     return () => {
-      if (soundObj) {
-        soundObj.unloadAsync().catch(() => {});
-      }
+      stopVoiceOrSpeak().catch(() => {});
     };
-  }, [soundObj]);
+  }, []);
 
   const animatedWaveStyle = useAnimatedStyle(() => ({
     transform: [{ scaleY: waveScale.value }],
@@ -89,32 +96,17 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
     Haptics.selectionAsync().catch(() => {});
     if (isPlayingAudio) {
       setIsPlayingAudio(false);
-      if (soundObj) {
-        await soundObj.stopAsync().catch(() => {});
-      }
+      await stopVoiceOrSpeak();
       return;
     }
 
-    setIsPlayingAudio(true);
-    try {
-      if (post.audio_url) {
-        const { sound } = await Audio.Sound.createAsync(
-          { uri: post.audio_url },
-          { shouldPlay: true }
-        );
-        setSoundObj(sound);
-        sound.setOnPlaybackStatusUpdate((status) => {
-          if (status.isLoaded && status.didJustFinish) {
-            setIsPlayingAudio(false);
-          }
-        });
-      }
-    } catch {
-      // Simulated 10s voice waveform preview when offline/demo URL is used
-      setTimeout(() => {
-        setIsPlayingAudio(false);
-      }, 3500);
-    }
+    await playVoiceOrSpeak({
+      audioUrl: post.audio_url,
+      text: `${post.key_word}. ${post.caption}`,
+      langCode: post.language_code,
+      onStart: () => setIsPlayingAudio(true),
+      onEnd: () => setIsPlayingAudio(false),
+    });
   };
 
   const handleContextualTranslate = async () => {
@@ -176,6 +168,29 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
       // ignore polish submission error
     } finally {
       setSubmittingPolish(false);
+    }
+  };
+
+  const handleUpvotePolish = async (polishId: string) => {
+    if (upvotedPolishIds.includes(polishId)) return;
+    Haptics.selectionAsync().catch(() => {});
+    setUpvotedPolishIds((prev) => [...prev, polishId]);
+    setLocalPolishes((prev) =>
+      prev.map((p) =>
+        p.id === polishId ? { ...p, upvotes: p.upvotes + 1 } : p
+      )
+    );
+    try {
+      const res = await upvoteGentlePolish(polishId);
+      if (res.polish) {
+        setLocalPolishes((prev) =>
+          prev.map((p) =>
+            p.id === polishId ? { ...p, upvotes: res.polish.upvotes } : p
+          )
+        );
+      }
+    } catch {
+      // keep optimistic count
     }
   };
 
@@ -539,9 +554,24 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
                           : "📌 Community Note"}{" "}
                         · @{item.author_username}
                       </Text>
-                      <Text className="text-[11px] text-stone-400">
-                        👍 {item.upvotes}
-                      </Text>
+                      <Pressable
+                        onPress={() => handleUpvotePolish(item.id)}
+                        className={`px-2.5 py-1 rounded-full border ${
+                          upvotedPolishIds.includes(item.id)
+                            ? "bg-amber-100 border-amber-300"
+                            : "bg-stone-50 border-stone-200"
+                        }`}
+                      >
+                        <Text
+                          className={`text-[11px] font-bold ${
+                            upvotedPolishIds.includes(item.id)
+                              ? "text-amber-800"
+                              : "text-stone-600"
+                          }`}
+                        >
+                          👍 {item.upvotes}
+                        </Text>
+                      </Pressable>
                     </View>
                     <Text className="text-xs font-bold text-stone-900 mb-1">
                       “{item.suggested_expression}”

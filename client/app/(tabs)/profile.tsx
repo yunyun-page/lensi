@@ -6,24 +6,133 @@ import {
   Pressable,
   Image,
   ActivityIndicator,
+  Modal,
+  TextInput,
 } from "react-native";
-import { useQuery } from "@tanstack/react-query";
-import { fetchUserProfile } from "../../lib/api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import * as Haptics from "expo-haptics";
+import {
+  createBookmarkScrap,
+  deleteLensiPost,
+  fetchUserProfile,
+  toggleLifeBuddy,
+  updateUserProfile,
+} from "../../lib/api";
+import { FeedPost } from "../../lib/types";
+import { PhotoCard } from "../../components/PhotoCard";
+
+const LANG_OPTIONS = ["ko", "es", "ja", "sv", "pt", "en"];
+const REGION_OPTIONS = [
+  { code: "east-asia", label: "🏮 동아시아" },
+  { code: "mediterranean", label: "🍋 지중해" },
+  { code: "nordic", label: "🌲 북유럽" },
+  { code: "latin-america", label: "🌵 라틴아메리카" },
+];
+const INTEREST_TAG_PRESETS = [
+  "StreetFood",
+  "NightWalk",
+  "CafeCulture",
+  "Untranslatable",
+  "MorningRoutine",
+  "SlowLiving",
+  "Fika",
+  "Photography",
+];
 
 export default function ProfileImpactScreen() {
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"gallery" | "buddies">("gallery");
-  const [connectedBuddies, setConnectedBuddies] = useState<string[]>([]);
+  const [selectedPostModal, setSelectedPostModal] = useState<FeedPost | null>(
+    null
+  );
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Edit profile modal state
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [draftUsername, setDraftUsername] = useState("");
+  const [draftNativeLang, setDraftNativeLang] = useState("ko");
+  const [draftTargetLang, setDraftTargetLang] = useState("es");
+  const [draftRegions, setDraftRegions] = useState<string[]>([]);
+  const [draftTags, setDraftTags] = useState<string[]>([]);
 
   const { data, isLoading } = useQuery({
     queryKey: ["userProfile"],
     queryFn: fetchUserProfile,
   });
 
-  const toggleBuddyConnect = (buddyId: string) => {
-    setConnectedBuddies((prev) =>
-      prev.includes(buddyId)
-        ? prev.filter((id) => id !== buddyId)
-        : [...prev, buddyId]
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3000);
+  };
+
+  const updateProfileMutation = useMutation({
+    mutationFn: updateUserProfile,
+    onSuccess: () => {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+        () => {}
+      );
+      setEditModalVisible(false);
+      queryClient.invalidateQueries({ queryKey: ["userProfile"] });
+      queryClient.invalidateQueries({ queryKey: ["postsFeed"] });
+      showToast("프로필과 학습 언어가 저장되었어요!");
+    },
+  });
+
+  const deletePostMutation = useMutation({
+    mutationFn: (postId: string) => deleteLensiPost(postId),
+    onSuccess: () => {
+      Haptics.selectionAsync().catch(() => {});
+      setSelectedPostModal(null);
+      queryClient.invalidateQueries({ queryKey: ["userProfile"] });
+      queryClient.invalidateQueries({ queryKey: ["postsFeed"] });
+      queryClient.invalidateQueries({ queryKey: ["exploreSnaps"] });
+      showToast("포토 카드가 삭제되었어요.");
+    },
+  });
+
+  const toggleBuddyMutation = useMutation({
+    mutationFn: (buddyId: string) => toggleLifeBuddy(buddyId),
+    onSuccess: (res) => {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+        () => {}
+      );
+      queryClient.invalidateQueries({ queryKey: ["userProfile"] });
+      showToast(
+        res.connected
+          ? "🤝 라이프 버디로 연결되었어요! (+5 Cultural P)"
+          : "라이프 버디 연결이 해제되었어요."
+      );
+    },
+  });
+
+  const scrapMutation = useMutation({
+    mutationFn: createBookmarkScrap,
+    onSuccess: (_, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
+      queryClient.invalidateQueries({ queryKey: ["studyQuiz"] });
+      showToast(`"${vars.saved_word}" 단어를 단어장에 저장했어요!`);
+    },
+  });
+
+  const openEditModal = () => {
+    if (!data) return;
+    setDraftUsername(data.user.username || "jihoon_seoul");
+    setDraftNativeLang(data.user.native_language || "ko");
+    setDraftTargetLang(data.user.target_language || "es");
+    setDraftRegions(data.user.preferred_regions || []);
+    setDraftTags(data.user.interest_tags || []);
+    setEditModalVisible(true);
+  };
+
+  const toggleDraftRegion = (code: string) => {
+    setDraftRegions((prev) =>
+      prev.includes(code) ? prev.filter((r) => r !== code) : [...prev, code]
+    );
+  };
+
+  const toggleDraftTag = (tag: string) => {
+    setDraftTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
     );
   };
 
@@ -38,14 +147,31 @@ export default function ProfileImpactScreen() {
     );
   }
 
-  const { user, impact_report, my_posts, buddy_matching_ready, life_buddies } =
-    data;
+  const {
+    user,
+    impact_report,
+    my_posts,
+    buddy_matching_ready,
+    life_buddies,
+    connected_buddy_ids = [],
+  } = data;
+
+  const myPostIds = new Set(my_posts.map((p) => p.id));
 
   return (
     <View className="flex-1 bg-[#FAF7F2]">
+      {/* Toast Notification */}
+      {toastMessage && (
+        <View className="absolute top-12 left-4 right-4 z-50 bg-stone-900/95 px-4 py-3 rounded-2xl shadow-lg">
+          <Text className="text-white text-xs font-bold text-center">
+            ✨ {toastMessage}
+          </Text>
+        </View>
+      )}
+
       {/* Top Header */}
       <View className="pt-12 pb-3.5 px-4 bg-white border-b border-stone-200 flex-row items-center justify-between">
-        <View className="flex-row items-center">
+        <View className="flex-row items-center flex-1 mr-2">
           <Image
             source={{
               uri:
@@ -54,10 +180,20 @@ export default function ProfileImpactScreen() {
             }}
             className="w-12 h-12 rounded-full bg-stone-200 mr-3"
           />
-          <View>
-            <Text className="text-base font-black text-stone-900">
-              @{user.username || "lensi_user"}
-            </Text>
+          <View className="flex-1">
+            <View className="flex-row items-center">
+              <Text className="text-base font-black text-stone-900 mr-2">
+                @{user.username || "lensi_user"}
+              </Text>
+              <Pressable
+                onPress={openEditModal}
+                className="px-2.5 py-0.5 rounded-full bg-stone-100 border border-stone-200"
+              >
+                <Text className="text-[11px] font-bold text-stone-700">
+                  ✏️ 편집
+                </Text>
+              </Pressable>
+            </View>
             <Text className="text-xs text-stone-500 mt-0.5">
               모국어 {(user.native_language || "ko").toUpperCase()} → 학습 언어{" "}
               {(user.target_language || "es").toUpperCase()} · 📍 Seoul, Korea
@@ -144,7 +280,7 @@ export default function ProfileImpactScreen() {
                 activeTab === "gallery" ? "text-stone-900" : "text-stone-600"
               }`}
             >
-              🖼️ 내 포토 카드 갤러리
+              🖼️ 내 포토 카드 ({my_posts.length})
             </Text>
           </Pressable>
 
@@ -159,65 +295,100 @@ export default function ProfileImpactScreen() {
                 activeTab === "buddies" ? "text-amber-800" : "text-stone-600"
               }`}
             >
-              🤝 취향 라이프 버디 매칭 {buddy_matching_ready ? "🔓" : "🔒"}
+              🤝 취향 라이프 버디 {buddy_matching_ready ? "🔓" : "🔒"}
             </Text>
           </Pressable>
         </View>
 
         {activeTab === "gallery" ? (
           <View>
-            {my_posts.map((post) => (
-              <View
-                key={post.id}
-                className="mb-3.5 rounded-3xl overflow-hidden bg-white border-2 border-amber-300"
-              >
-                <Image
-                  source={{ uri: post.image_url }}
-                  className="w-full h-44 bg-stone-200"
-                  resizeMode="cover"
-                />
-                <View className="p-4">
-                  <View className="flex-row items-center justify-between mb-1">
-                    <Text className="text-sm font-black text-stone-900">
-                      {post.key_word}
-                    </Text>
-                    <View className="px-2.5 py-0.5 rounded-full bg-amber-100">
-                      <Text className="text-[11px] font-extrabold text-amber-800">
-                        🌟 황금 카드 · {post.completeness_score}%
+            {my_posts.length === 0 ? (
+              <View className="p-8 rounded-3xl bg-white border border-stone-200 items-center">
+                <Text className="text-sm font-bold text-stone-700">
+                  아직 올린 포토 카드가 없어요
+                </Text>
+                <Text className="text-xs text-stone-500 mt-1">
+                  포스팅 탭에서 오늘의 첫 번째 라이프 카드를 기록해보세요!
+                </Text>
+              </View>
+            ) : (
+              my_posts.map((post) => (
+                <Pressable
+                  key={post.id}
+                  onPress={() => setSelectedPostModal(post)}
+                  className={`mb-3.5 rounded-3xl overflow-hidden bg-white border-2 ${
+                    post.is_golden_card
+                      ? "border-amber-300"
+                      : "border-stone-200"
+                  }`}
+                >
+                  <Image
+                    source={{ uri: post.image_url }}
+                    className="w-full h-44 bg-stone-200"
+                    resizeMode="cover"
+                  />
+                  <View className="p-4">
+                    <View className="flex-row items-center justify-between mb-1">
+                      <Text className="text-sm font-black text-stone-900 flex-1 mr-2">
+                        {post.key_word}
                       </Text>
+                      <View className="px-2.5 py-0.5 rounded-full bg-amber-100">
+                        <Text className="text-[11px] font-extrabold text-amber-800">
+                          {post.is_golden_card
+                            ? `🌟 황금 카드 · ${post.completeness_score}%`
+                            : `Daily Snap · ${post.completeness_score}%`}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text className="text-xs text-stone-700 leading-5">
+                      {post.caption}
+                    </Text>
+                    <View className="flex-row items-center justify-between mt-3 pt-2.5 border-t border-stone-100">
+                      <Text className="text-[11px] text-stone-500">
+                        📍 {post.city_name} · 탭하여 상세 보기
+                      </Text>
+                      <View className="flex-row items-center">
+                        <Text className="text-[11px] font-bold text-amber-800 mr-3">
+                          📌 {post.bookmark_count} · 👏 {post.thanks_stamp_count}
+                        </Text>
+                        <Pressable
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            deletePostMutation.mutate(post.id);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200"
+                        >
+                          <Text className="text-[11px] font-bold text-rose-700">
+                            🗑️ 삭제
+                          </Text>
+                        </Pressable>
+                      </View>
                     </View>
                   </View>
-                  <Text className="text-xs text-stone-700 leading-5">
-                    {post.caption}
-                  </Text>
-                  <View className="flex-row items-center justify-between mt-3 pt-2.5 border-t border-stone-100">
-                    <Text className="text-[11px] text-stone-500">
-                      📍 {post.city_name}
-                    </Text>
-                    <Text className="text-[11px] font-bold text-amber-800">
-                      📌 스크랩 {post.bookmark_count} · 👏 고마워요{" "}
-                      {post.thanks_stamp_count}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-            ))}
+                </Pressable>
+              ))
+            )}
           </View>
         ) : (
           /* 7-Day Streak Taste-Based Life Buddy Matching */
           <View>
             <View className="p-4 rounded-2xl bg-amber-50 border border-amber-200 mb-3">
               <Text className="text-xs font-extrabold text-amber-950">
-                🔓 7일 연속 학습 스트릭 달성 혜택 활성화됨!
+                {buddy_matching_ready
+                  ? "🔓 7일 연속 학습 스트릭 달성 혜택 활성화됨!"
+                  : "🌱 현재 추천 라이프 버디 리스트"}
               </Text>
               <Text className="text-xs text-stone-700 mt-1 leading-5">
-                외모나 프로필 스펙 대신, 내가 자주 올리는 일상 시간대와 문화
-                태그 취향이 90% 이상 일치하는 글로벌 라이프 버디를 매칭해드려요.
+                외모나 프로필 스펙 대신, 내가 설정한 관심 문화 태그와 학습 언어
+                취향을 바탕으로 글로벌 라이프 버디를 매칭해드려요. 연결 상태는
+                DB에 영구 저장됩니다.
               </Text>
             </View>
 
             {life_buddies.map((buddy) => {
-              const isConnected = connectedBuddies.includes(buddy.id);
+              const isConnected =
+                Boolean(buddy.is_connected) ||
+                connected_buddy_ids.includes(buddy.id);
               return (
                 <View
                   key={buddy.id}
@@ -265,22 +436,39 @@ export default function ProfileImpactScreen() {
                     ))}
                   </View>
 
-                  <View className="flex-row items-center justify-between pt-2.5 border-t border-stone-100">
-                    <Text className="text-[11px] font-bold text-amber-800">
-                      최근 공유 단어: {buddy.recent_word}
+                  <View className="flex-row flex-wrap items-center justify-between pt-2.5 border-t border-stone-100">
+                    <Text className="text-[11px] font-bold text-amber-800 mb-1.5">
+                      최근 공유: {buddy.recent_word}
                     </Text>
-                    <Pressable
-                      onPress={() => toggleBuddyConnect(buddy.id)}
-                      className={`px-3.5 py-2 rounded-xl ${
-                        isConnected ? "bg-emerald-700" : "bg-stone-900"
-                      }`}
-                    >
-                      <Text className="text-white text-xs font-extrabold">
-                        {isConnected
-                          ? "✅ 라이프 버디 연결됨"
-                          : "👋 일상 스냅 교환 신청"}
-                      </Text>
-                    </Pressable>
+
+                    <View className="flex-row items-center">
+                      {buddy.recent_post && (
+                        <Pressable
+                          onPress={() =>
+                            setSelectedPostModal(buddy.recent_post!)
+                          }
+                          className="mr-2 px-3 py-2 rounded-xl bg-stone-100 border border-stone-200"
+                        >
+                          <Text className="text-stone-800 text-xs font-bold">
+                            📍 포토 카드 보기
+                          </Text>
+                        </Pressable>
+                      )}
+
+                      <Pressable
+                        onPress={() => toggleBuddyMutation.mutate(buddy.id)}
+                        disabled={toggleBuddyMutation.isPending}
+                        className={`px-3.5 py-2 rounded-xl ${
+                          isConnected ? "bg-emerald-700" : "bg-stone-900"
+                        }`}
+                      >
+                        <Text className="text-white text-xs font-extrabold">
+                          {isConnected
+                            ? "✅ 라이프 버디 연결됨"
+                            : "👋 일상 스냅 교환 신청"}
+                        </Text>
+                      </Pressable>
+                    </View>
                   </View>
                 </View>
               );
@@ -288,6 +476,226 @@ export default function ProfileImpactScreen() {
           </View>
         )}
       </ScrollView>
+
+      {/* Post Detail Modal (for My Gallery & Buddy Posts) */}
+      <Modal
+        visible={selectedPostModal !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectedPostModal(null)}
+      >
+        <View className="flex-1 bg-black/60 justify-end">
+          <View className="bg-[#FAF7F2] rounded-t-3xl max-h-[90%]">
+            <View className="flex-row items-center justify-between px-5 py-4 bg-white rounded-t-3xl border-b border-stone-200">
+              <Text className="text-sm font-black text-stone-900">
+                📸 라이프 카드 상세 · @{selectedPostModal?.username}
+              </Text>
+              <View className="flex-row items-center">
+                {selectedPostModal && myPostIds.has(selectedPostModal.id) && (
+                  <Pressable
+                    onPress={() =>
+                      deletePostMutation.mutate(selectedPostModal.id)
+                    }
+                    className="mr-2 px-3 py-1 rounded-full bg-rose-50 border border-rose-200"
+                  >
+                    <Text className="text-xs font-bold text-rose-700">
+                      🗑️ 삭제
+                    </Text>
+                  </Pressable>
+                )}
+                <Pressable
+                  onPress={() => setSelectedPostModal(null)}
+                  className="px-3 py-1 rounded-full bg-stone-100"
+                >
+                  <Text className="text-xs font-bold text-stone-700">
+                    닫기 ✕
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+            <ScrollView className="p-4">
+              {selectedPostModal && (
+                <PhotoCard
+                  post={selectedPostModal}
+                  onScrapWord={(word, sentence, post) => {
+                    scrapMutation.mutate({
+                      post_id: post.id,
+                      saved_word: word,
+                      saved_sentence: sentence,
+                      contextual_meaning:
+                        post.cultural_tip ||
+                        `${post.city_name} 포토 카드에서 스크랩한 표현`,
+                    });
+                  }}
+                />
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Profile & Target Language Edit Modal */}
+      <Modal
+        visible={editModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setEditModalVisible(false)}
+      >
+        <View className="flex-1 bg-black/60 justify-end">
+          <View className="bg-white rounded-t-3xl p-6 max-h-[88%]">
+            <View className="flex-row items-center justify-between mb-4">
+              <Text className="text-base font-black text-stone-900">
+                ✏️ 프로필 & 학습 언어 설정
+              </Text>
+              <Pressable onPress={() => setEditModalVisible(false)}>
+                <Text className="text-xs font-bold text-stone-400">닫기 ✕</Text>
+              </Pressable>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Text className="text-xs font-bold text-stone-700 mb-1">
+                닉네임 (Username)
+              </Text>
+              <TextInput
+                value={draftUsername}
+                onChangeText={setDraftUsername}
+                placeholder="예: jihoon_seoul"
+                className="bg-stone-50 border border-stone-200 rounded-2xl px-3.5 py-2.5 text-sm font-bold text-stone-900 mb-3.5"
+              />
+
+              <Text className="text-xs font-bold text-stone-700 mb-1.5">
+                나의 모국어 (Native Language)
+              </Text>
+              <View className="flex-row flex-wrap mb-3.5">
+                {LANG_OPTIONS.map((lang) => (
+                  <Pressable
+                    key={`native-${lang}`}
+                    onPress={() => setDraftNativeLang(lang)}
+                    className={`mr-2 mb-1.5 px-3 py-1.5 rounded-xl border ${
+                      draftNativeLang === lang
+                        ? "bg-stone-900 border-stone-900"
+                        : "bg-stone-50 border-stone-200"
+                    }`}
+                  >
+                    <Text
+                      className={`text-xs font-bold uppercase ${
+                        draftNativeLang === lang
+                          ? "text-white"
+                          : "text-stone-700"
+                      }`}
+                    >
+                      {lang}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <Text className="text-xs font-bold text-stone-700 mb-1.5">
+                집중 학습 언어 (Target Language — 피드 8:2 믹스 기준)
+              </Text>
+              <View className="flex-row flex-wrap mb-3.5">
+                {LANG_OPTIONS.map((lang) => (
+                  <Pressable
+                    key={`target-${lang}`}
+                    onPress={() => setDraftTargetLang(lang)}
+                    className={`mr-2 mb-1.5 px-3 py-1.5 rounded-xl border ${
+                      draftTargetLang === lang
+                        ? "bg-amber-500 border-amber-600"
+                        : "bg-stone-50 border-stone-200"
+                    }`}
+                  >
+                    <Text
+                      className={`text-xs font-extrabold uppercase ${
+                        draftTargetLang === lang
+                          ? "text-stone-950"
+                          : "text-stone-700"
+                      }`}
+                    >
+                      {lang}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <Text className="text-xs font-bold text-stone-700 mb-1.5">
+                관심 문화권 (Preferred Regions)
+              </Text>
+              <View className="flex-row flex-wrap mb-3.5">
+                {REGION_OPTIONS.map((r) => {
+                  const selected = draftRegions.includes(r.code);
+                  return (
+                    <Pressable
+                      key={r.code}
+                      onPress={() => toggleDraftRegion(r.code)}
+                      className={`mr-2 mb-1.5 px-3 py-1.5 rounded-full border ${
+                        selected
+                          ? "bg-stone-900 border-stone-900"
+                          : "bg-stone-50 border-stone-200"
+                      }`}
+                    >
+                      <Text
+                        className={`text-xs font-bold ${
+                          selected ? "text-amber-300" : "text-stone-600"
+                        }`}
+                      >
+                        {r.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Text className="text-xs font-bold text-stone-700 mb-1.5">
+                관심 라이프스타일 태그 (버디 매칭 기준)
+              </Text>
+              <View className="flex-row flex-wrap mb-5">
+                {INTEREST_TAG_PRESETS.map((tag) => {
+                  const selected = draftTags.includes(tag);
+                  return (
+                    <Pressable
+                      key={tag}
+                      onPress={() => toggleDraftTag(tag)}
+                      className={`mr-1.5 mb-1.5 px-3 py-1.5 rounded-full border ${
+                        selected
+                          ? "bg-emerald-700 border-emerald-800"
+                          : "bg-stone-50 border-stone-200"
+                      }`}
+                    >
+                      <Text
+                        className={`text-xs font-bold ${
+                          selected ? "text-white" : "text-stone-600"
+                        }`}
+                      >
+                        #{tag}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+
+            <Pressable
+              onPress={() =>
+                updateProfileMutation.mutate({
+                  username: draftUsername.trim() || "jihoon_seoul",
+                  native_language: draftNativeLang,
+                  target_language: draftTargetLang,
+                  preferred_regions: draftRegions,
+                  interest_tags: draftTags,
+                })
+              }
+              disabled={updateProfileMutation.isPending}
+              className="bg-amber-500 py-3.5 rounded-2xl items-center"
+            >
+              <Text className="text-stone-950 font-black text-sm">
+                {updateProfileMutation.isPending
+                  ? "저장 중..."
+                  : "✅ 프로필 설정 저장하기"}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

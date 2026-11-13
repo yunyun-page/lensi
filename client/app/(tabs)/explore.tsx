@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -6,9 +6,17 @@ import {
   Pressable,
   Image,
   ActivityIndicator,
+  TextInput,
+  Modal,
 } from "react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { createBookmarkScrap, fetchPostsFeed } from "../../lib/api";
+import {
+  createBookmarkScrap,
+  fetchPostsFeed,
+  playVoiceOrSpeak,
+} from "../../lib/api";
+import { FeedPost } from "../../lib/types";
+import { PhotoCard } from "../../components/PhotoCard";
 
 const CULTURAL_REGIONS = [
   {
@@ -45,9 +53,19 @@ const CULTURAL_REGIONS = [
   },
 ];
 
-const UNTRANSLATABLE_COLLECTION = [
+const LANGUAGE_FILTERS = [
+  { code: "all", label: "🌍 전체 언어" },
+  { code: "ko", label: "🇰🇷 KO" },
+  { code: "ja", label: "🇯🇵 JA" },
+  { code: "es", label: "🇪🇸 ES" },
+  { code: "sv", label: "🇸🇪 SV" },
+  { code: "pt", label: "🇧🇷 PT" },
+];
+
+const CURATED_UNTRANSLATABLE = [
   {
     word: "시원하다 (Siwon-hada)",
+    langCode: "ko",
     lang: "KO · 한국어",
     city: "Seoul, Korea",
     postId: "22222222-2222-4222-8222-222222222201",
@@ -58,6 +76,7 @@ const UNTRANSLATABLE_COLLECTION = [
   },
   {
     word: "木漏れ日 (Komorebi)",
+    langCode: "ja",
     lang: "JA · 일본어",
     city: "Tokyo, Japan",
     postId: "22222222-2222-4222-8222-222222222202",
@@ -68,6 +87,7 @@ const UNTRANSLATABLE_COLLECTION = [
   },
   {
     word: "Sobremesa (소브레메사)",
+    langCode: "es",
     lang: "ES · 스페인어",
     city: "Madrid, Spain",
     postId: "22222222-2222-4222-8222-222222222203",
@@ -78,6 +98,7 @@ const UNTRANSLATABLE_COLLECTION = [
   },
   {
     word: "Apapachar (아파파차르)",
+    langCode: "es",
     lang: "ES · 멕시코(나와틀어)",
     city: "Oaxaca, Mexico",
     postId: "22222222-2222-4222-8222-222222222205",
@@ -91,15 +112,20 @@ const UNTRANSLATABLE_COLLECTION = [
 export default function ExploreScreen() {
   const queryClient = useQueryClient();
   const [selectedRegion, setSelectedRegion] = useState<string>("all");
+  const [selectedLang, setSelectedLang] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [speakingWord, setSpeakingWord] = useState<string | null>(null);
+  const [detailPost, setDetailPost] = useState<FeedPost | null>(null);
   const [scrappedWordToast, setScrappedWordToast] = useState<string | null>(
     null
   );
 
   const { data, isLoading } = useQuery({
-    queryKey: ["exploreSnaps", selectedRegion],
+    queryKey: ["exploreSnaps", selectedRegion, selectedLang],
     queryFn: () =>
       fetchPostsFeed({
         region: selectedRegion,
+        language: selectedLang,
         mode: "smart_mix",
       }),
   });
@@ -107,11 +133,89 @@ export default function ExploreScreen() {
   const scrapMutation = useMutation({
     mutationFn: createBookmarkScrap,
     onSuccess: (_, variables) => {
-      setScrappedWordToast(`"${variables.saved_word}" 단어가 스터디에 추가되었어요!`);
+      setScrappedWordToast(
+        `"${variables.saved_word}" 단어가 내 스터디 단어장에 추가되었어요!`
+      );
+      queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
       queryClient.invalidateQueries({ queryKey: ["studyQuiz"] });
-      setTimeout(() => setScrappedWordToast(null), 3000);
+      queryClient.invalidateQueries({ queryKey: ["userProfile"] });
+      queryClient.invalidateQueries({ queryKey: ["postsFeed"] });
+      setTimeout(() => setScrappedWordToast(null), 3200);
     },
   });
+
+  const allPosts = data?.posts || [];
+
+  const filteredSnaps = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return allPosts;
+    return allPosts.filter(
+      (snap) =>
+        snap.key_word.toLowerCase().includes(q) ||
+        snap.caption.toLowerCase().includes(q) ||
+        snap.city_name.toLowerCase().includes(q) ||
+        (snap.cultural_tip || "").toLowerCase().includes(q) ||
+        snap.culture_tags.some((t) => t.toLowerCase().includes(q))
+    );
+  }, [allPosts, searchQuery]);
+
+  // Dynamically merge curated collection + golden/untranslatable DB posts
+  const untranslatableArchive = useMemo(() => {
+    const seenPostIds = new Set<string>();
+    const combined = CURATED_UNTRANSLATABLE.map((item) => {
+      seenPostIds.add(item.postId);
+      const matchedPost = allPosts.find((p) => p.id === item.postId) || null;
+      return { ...item, post: matchedPost };
+    });
+
+    for (const post of allPosts) {
+      if (
+        (post.daily_anchor === "untranslatable" || post.is_golden_card) &&
+        !seenPostIds.has(post.id)
+      ) {
+        seenPostIds.add(post.id);
+        combined.push({
+          word: post.key_word,
+          langCode: post.language_code,
+          lang: post.language_code.toUpperCase(),
+          city: post.city_name,
+          postId: post.id,
+          sentence: post.caption,
+          nuance: post.cultural_tip || post.caption,
+          post,
+        });
+      }
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    return combined.filter((item) => {
+      if (selectedLang !== "all" && item.langCode !== selectedLang) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.word.toLowerCase().includes(q) ||
+        item.city.toLowerCase().includes(q) ||
+        item.nuance.toLowerCase().includes(q) ||
+        item.sentence.toLowerCase().includes(q)
+      );
+    });
+  }, [allPosts, selectedLang, searchQuery]);
+
+  const handlePlayWordAudio = (
+    wordKey: string,
+    text: string,
+    langCode: string,
+    audioUrl?: string | null
+  ) => {
+    playVoiceOrSpeak({
+      audioUrl,
+      text,
+      langCode,
+      onStart: () => setSpeakingWord(wordKey),
+      onEnd: () => setSpeakingWord(null),
+    });
+  };
 
   return (
     <View className="flex-1 bg-[#FAF7F2]">
@@ -123,6 +227,51 @@ export default function ExploreScreen() {
         <Text className="text-xs text-stone-500 mt-0.5">
           대륙별 실시간 라이프 스냅과 번역 불가능한 고유어를 수집해보세요
         </Text>
+
+        {/* Search & Language Filter Bar */}
+        <View className="mt-3 flex-row items-center bg-stone-50 border border-stone-200 rounded-2xl px-3.5 py-2">
+          <Text className="text-xs mr-2">🔍</Text>
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="도시(Madrid, Tokyo), 고유어, 문화 키워드 검색..."
+            className="flex-1 text-xs text-stone-900"
+          />
+          {searchQuery.length > 0 && (
+            <Pressable onPress={() => setSearchQuery("")} className="pl-2">
+              <Text className="text-xs font-bold text-stone-400">✕</Text>
+            </Pressable>
+          )}
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          className="mt-2.5"
+        >
+          {LANGUAGE_FILTERS.map((lf) => {
+            const active = selectedLang === lf.code;
+            return (
+              <Pressable
+                key={lf.code}
+                onPress={() => setSelectedLang(lf.code)}
+                className={`mr-2 px-3 py-1.5 rounded-full border ${
+                  active
+                    ? "bg-stone-900 border-stone-900"
+                    : "bg-white border-stone-200"
+                }`}
+              >
+                <Text
+                  className={`text-xs font-bold ${
+                    active ? "text-white" : "text-stone-700"
+                  }`}
+                >
+                  {lf.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </View>
 
       {scrappedWordToast && (
@@ -199,75 +348,127 @@ export default function ExploreScreen() {
         <View className="mt-3 mb-4 p-4 rounded-3xl bg-stone-900">
           <View className="flex-row items-center justify-between mb-1">
             <Text className="text-amber-300 text-xs font-extrabold uppercase">
-              Curated Collection
+              Curated & Live Golden Archive
             </Text>
             <Text className="text-stone-400 text-[11px]">
-              🌟 Golden Archive
+              🌟 {untranslatableArchive.length}개 표현
             </Text>
           </View>
           <Text className="text-white text-base font-extrabold mb-1">
             ✨ 번역 불가능한 고유어 (Untranslatable Moments)
           </Text>
           <Text className="text-stone-300 text-xs mb-3">
-            사전 한 줄로는 옮길 수 없는 그 나라만의 삶의 결을 담은 어휘 컬렉션
+            원어민 발음을 바로 듣고 단어장에 수집하거나 상세 문화 카드를 열어보세요
           </Text>
 
-          {UNTRANSLATABLE_COLLECTION.map((item) => (
-            <View
-              key={item.word}
-              className="mb-2.5 p-3.5 rounded-2xl bg-stone-800 border border-stone-700"
-            >
-              <View className="flex-row items-center justify-between mb-1">
-                <Text className="text-amber-300 text-sm font-black">
-                  {item.word}
+          {untranslatableArchive.map((item) => {
+            const isSpeaking = speakingWord === item.postId + item.word;
+            return (
+              <View
+                key={`${item.postId}-${item.word}`}
+                className="mb-2.5 p-3.5 rounded-2xl bg-stone-800 border border-stone-700"
+              >
+                <View className="flex-row items-center justify-between mb-1">
+                  <Text className="text-amber-300 text-sm font-black flex-1 mr-2">
+                    {item.word}
+                  </Text>
+                  <Text className="text-stone-400 text-[11px]">
+                    {item.lang} · 📍 {item.city}
+                  </Text>
+                </View>
+                <Text className="text-white text-xs leading-5 mb-2">
+                  {item.nuance}
                 </Text>
-                <Text className="text-stone-400 text-[11px]">
-                  {item.lang} · 📍 {item.city}
-                </Text>
-              </View>
-              <Text className="text-white text-xs leading-5 mb-2">
-                {item.nuance}
-              </Text>
-              <View className="flex-row items-center justify-between pt-2 border-t border-stone-700">
                 <Text
-                  className="text-stone-400 text-[11px] flex-1 mr-2"
-                  numberOfLines={1}
+                  className="text-stone-400 text-[11px] mb-2.5"
+                  numberOfLines={2}
                 >
                   “{item.sentence}”
                 </Text>
-                <Pressable
-                  onPress={() =>
-                    scrapMutation.mutate({
-                      post_id: item.postId,
-                      saved_word: item.word,
-                      saved_sentence: item.sentence,
-                      contextual_meaning: item.nuance,
-                    })
-                  }
-                  className="bg-amber-400 px-3 py-1.5 rounded-xl"
-                >
-                  <Text className="text-stone-950 text-[11px] font-extrabold">
-                    + 단어장 수집
-                  </Text>
-                </Pressable>
+                <View className="flex-row flex-wrap items-center justify-between pt-2 border-t border-stone-700">
+                  <View className="flex-row items-center">
+                    <Pressable
+                      onPress={() =>
+                        handlePlayWordAudio(
+                          item.postId + item.word,
+                          item.sentence,
+                          item.langCode,
+                          item.post?.audio_url
+                        )
+                      }
+                      className={`mr-2 px-2.5 py-1.5 rounded-xl border ${
+                        isSpeaking
+                          ? "bg-amber-400 border-amber-300"
+                          : "bg-stone-700 border-stone-600"
+                      }`}
+                    >
+                      <Text
+                        className={`text-[11px] font-bold ${
+                          isSpeaking ? "text-stone-950" : "text-white"
+                        }`}
+                      >
+                        {isSpeaking ? "🔊 재생 중..." : "🔊 발음 듣기"}
+                      </Text>
+                    </Pressable>
+
+                    {item.post && (
+                      <Pressable
+                        onPress={() => setDetailPost(item.post)}
+                        className="mr-2 px-2.5 py-1.5 rounded-xl bg-stone-700 border border-stone-600"
+                      >
+                        <Text className="text-stone-200 text-[11px] font-bold">
+                          📖 카드 보기
+                        </Text>
+                      </Pressable>
+                    )}
+                  </View>
+
+                  <Pressable
+                    onPress={() =>
+                      scrapMutation.mutate({
+                        post_id: item.postId,
+                        saved_word: item.word,
+                        saved_sentence: item.sentence,
+                        contextual_meaning: item.nuance,
+                      })
+                    }
+                    className="bg-amber-400 px-3 py-1.5 rounded-xl"
+                  >
+                    <Text className="text-stone-950 text-[11px] font-extrabold">
+                      + 단어장 수집
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
-            </View>
-          ))}
+            );
+          })}
         </View>
 
         {/* Section 3: Real-time City Life Snaps */}
-        <Text className="text-sm font-extrabold text-stone-900 mb-2.5">
-          📸 도시별 실시간 라이프 스냅
-        </Text>
+        <View className="flex-row items-center justify-between mb-2.5">
+          <Text className="text-sm font-extrabold text-stone-900">
+            📸 도시별 실시간 라이프 스냅 ({filteredSnaps.length})
+          </Text>
+          <Text className="text-[11px] text-stone-500">
+            카드를 탭해 상세 학습하기
+          </Text>
+        </View>
 
         {isLoading ? (
           <ActivityIndicator size="small" color="#D97706" />
+        ) : filteredSnaps.length === 0 ? (
+          <View className="p-6 rounded-2xl bg-white border border-stone-200 items-center">
+            <Text className="text-xs font-bold text-stone-600">
+              검색 조건에 맞는 스냅이 없어요.
+            </Text>
+          </View>
         ) : (
           <View className="flex-row flex-wrap justify-between">
-            {data?.posts.map((snap) => (
-              <View
+            {filteredSnaps.map((snap) => (
+              <Pressable
                 key={snap.id}
-                className="w-[48.5%] mb-3 rounded-2xl overflow-hidden bg-white border border-stone-200"
+                onPress={() => setDetailPost(snap)}
+                className="w-[48.5%] mb-3 rounded-2xl overflow-hidden bg-white border border-stone-200 active:opacity-80"
               >
                 <Image
                   source={{ uri: snap.image_url }}
@@ -295,12 +496,56 @@ export default function ExploreScreen() {
                   >
                     {snap.caption}
                   </Text>
+                  <Text className="text-[10px] font-bold text-amber-700 mt-1.5">
+                    탭하여 발음 · 번역 보기 →
+                  </Text>
                 </View>
-              </View>
+              </Pressable>
             ))}
           </View>
         )}
       </ScrollView>
+
+      {/* Interactive Snap Detail Modal */}
+      <Modal
+        visible={detailPost !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setDetailPost(null)}
+      >
+        <View className="flex-1 bg-black/60 justify-end">
+          <View className="bg-[#FAF7F2] rounded-t-3xl max-h-[90%]">
+            <View className="flex-row items-center justify-between px-5 py-4 bg-white rounded-t-3xl border-b border-stone-200">
+              <Text className="text-sm font-black text-stone-900">
+                🌍 라이프 스냅 상세 보기 · {detailPost?.city_name}
+              </Text>
+              <Pressable
+                onPress={() => setDetailPost(null)}
+                className="px-3 py-1 rounded-full bg-stone-100"
+              >
+                <Text className="text-xs font-bold text-stone-700">닫기 ✕</Text>
+              </Pressable>
+            </View>
+            <ScrollView className="p-4">
+              {detailPost && (
+                <PhotoCard
+                  post={detailPost}
+                  onScrapWord={(word, sentence, post) => {
+                    scrapMutation.mutate({
+                      post_id: post.id,
+                      saved_word: word,
+                      saved_sentence: sentence,
+                      contextual_meaning:
+                        post.cultural_tip ||
+                        `${post.city_name} 탐색에서 수집한 표현`,
+                    });
+                  }}
+                />
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

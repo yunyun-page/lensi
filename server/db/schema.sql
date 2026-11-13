@@ -55,3 +55,10 @@ CREATE TABLE bookmarks (
   is_reviewed boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE buddy_connections (
+  user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+  buddy_id uuid REFERENCES users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, buddy_id)
+);

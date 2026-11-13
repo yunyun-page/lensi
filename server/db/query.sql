@@ -126,3 +126,39 @@ WHERE user_id = $1;
 
 -- name: GetUserByID :one
 SELECT * FROM users WHERE id = $1;
+
+-- name: UpvoteGentlePolish :one
+UPDATE gentle_polishes
+SET upvotes = COALESCE(upvotes, 0) + 1
+WHERE id = $1
+RETURNING *;
+
+-- name: DeleteBookmark :exec
+DELETE FROM bookmarks
+WHERE id = $1 AND user_id = $2;
+
+-- name: DeletePost :exec
+DELETE FROM posts
+WHERE id = $1 AND user_id = $2;
+
+-- name: UpdateUserProfile :one
+UPDATE users
+SET username = $2,
+    native_language = $3,
+    target_language = $4,
+    preferred_regions = $5,
+    interest_tags = $6,
+    last_active_at = now()
+WHERE id = $1
+RETURNING *;
+
+-- name: ListOtherUsers :many
+SELECT * FROM users
+WHERE id != $1
+ORDER BY streak_count DESC, cultural_points DESC;
+
+-- name: ListConnectedBuddyIDs :many
+SELECT buddy_id::text FROM buddy_connections
+WHERE user_id = $1
+ORDER BY created_at DESC;
+

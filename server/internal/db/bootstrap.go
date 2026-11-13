@@ -97,11 +97,19 @@ CREATE TABLE IF NOT EXISTS public.bookmarks (
   created_at timestamptz DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS public.buddy_connections (
+  user_id uuid REFERENCES public.users(id) ON DELETE CASCADE,
+  buddy_id uuid REFERENCES public.users(id) ON DELETE CASCADE,
+  created_at timestamptz DEFAULT now(),
+  PRIMARY KEY (user_id, buddy_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_posts_lang_region ON public.posts(language_code, region_code);
 CREATE INDEX IF NOT EXISTS idx_posts_golden_thanks ON public.posts(is_golden_card, thanks_stamp_count DESC, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_anchor ON public.posts(daily_anchor);
 CREATE INDEX IF NOT EXISTS idx_gentle_polishes_post_id ON public.gentle_polishes(post_id);
 CREATE INDEX IF NOT EXISTS idx_bookmarks_user_id ON public.bookmarks(user_id);
+CREATE INDEX IF NOT EXISTS idx_buddy_connections_user_id ON public.buddy_connections(user_id);
 
 INSERT INTO public.users (
   id, email, username, avatar_url, native_language, target_language,

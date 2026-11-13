@@ -154,7 +154,9 @@ export interface LifeBuddy {
   match_score: number;
   shared_tags: string[];
   recent_word: string;
+  recent_post?: FeedPost | null;
   status_message: string;
+  is_connected?: boolean;
 }
 
 export interface UserProfile {
@@ -171,6 +173,20 @@ export interface UserProfile {
   last_active_at: string;
 }
 
+export interface UpdateProfilePayload {
+  user_id?: string;
+  username: string;
+  native_language: string;
+  target_language: string;
+  preferred_regions: string[];
+  interest_tags: string[];
+}
+
+export interface BookmarksResponse {
+  bookmarks: BookmarkItem[];
+  count: number;
+}
+
 export interface ProfileResponse {
   user: UserProfile;
   impact_report: {
@@ -183,4 +199,5 @@ export interface ProfileResponse {
   my_posts: FeedPost[];
   buddy_matching_ready: boolean;
   life_buddies: LifeBuddy[];
+  connected_buddy_ids?: string[];
 }

@@ -11,7 +11,12 @@ import {
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { createBookmarkScrap, fetchPostsFeed } from "../../lib/api";
+import {
+  createBookmarkScrap,
+  fetchBookmarks,
+  fetchPostsFeed,
+  fetchUserProfile,
+} from "../../lib/api";
 import { FeedPost } from "../../lib/types";
 import { PhotoCard } from "../../components/PhotoCard";
 
@@ -73,6 +78,7 @@ export default function LifeFeedScreen() {
 
   const [selectedAnchor, setSelectedAnchor] = useState<string>("all");
   const [selectedChipId, setSelectedChipId] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
 
   // Bottom sheet state for instant word scrap
   const [scrapModalVisible, setScrapModalVisible] = useState(false);
@@ -84,9 +90,32 @@ export default function LifeFeedScreen() {
   const [customMeaning, setCustomMeaning] = useState("");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  const { data: profileData } = useQuery({
+    queryKey: ["userProfile"],
+    queryFn: fetchUserProfile,
+  });
+
+  const { data: bookmarksData } = useQuery({
+    queryKey: ["bookmarks"],
+    queryFn: () => fetchBookmarks(),
+  });
+
+  const targetLanguage = (profileData?.user?.target_language || "es").toLowerCase();
+  const streakCount = profileData?.user?.streak_count ?? 7;
+  const bookmarksCount = bookmarksData?.count ?? 4;
+
+  const filterChips = REGION_FILTER_CHIPS.map((chip) =>
+    chip.id === "target-lang"
+      ? {
+          ...chip,
+          label: `🎯 내 학습 언어 (${targetLanguage.toUpperCase()})`,
+          language: targetLanguage,
+        }
+      : chip
+  );
+
   const activeChip =
-    REGION_FILTER_CHIPS.find((c) => c.id === selectedChipId) ||
-    REGION_FILTER_CHIPS[1];
+    filterChips.find((c) => c.id === selectedChipId) || filterChips[1];
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: [
@@ -113,10 +142,23 @@ export default function LifeFeedScreen() {
       setScrapModalVisible(false);
       setToastMessage(res.message);
       queryClient.invalidateQueries({ queryKey: ["postsFeed"] });
+      queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
       queryClient.invalidateQueries({ queryKey: ["studyQuiz"] });
       queryClient.invalidateQueries({ queryKey: ["userProfile"] });
       setTimeout(() => setToastMessage(null), 3500);
     },
+  });
+
+  const filteredPosts = (data?.posts || []).filter((post) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      post.key_word.toLowerCase().includes(q) ||
+      post.caption.toLowerCase().includes(q) ||
+      post.city_name.toLowerCase().includes(q) ||
+      (post.cultural_tip || "").toLowerCase().includes(q) ||
+      post.culture_tags.some((t) => t.toLowerCase().includes(q))
+    );
   });
 
   const handleOpenScrapSheet = (
@@ -192,7 +234,7 @@ export default function LifeFeedScreen() {
           className="bg-amber-50 border border-amber-200 px-3.5 py-2 rounded-2xl flex-row items-center"
         >
           <Text className="text-xs font-extrabold text-amber-900">
-            🔥 7일 스트릭 · 단어장
+            🔥 {streakCount}일 스트릭 · 단어장 {bookmarksCount}개
           </Text>
         </Pressable>
       </View>
@@ -265,7 +307,7 @@ export default function LifeFeedScreen() {
           showsHorizontalScrollIndicator={false}
           className="px-4 py-3.5"
         >
-          {REGION_FILTER_CHIPS.map((chip) => {
+          {filterChips.map((chip) => {
             const active = selectedChipId === chip.id;
             return (
               <Pressable
@@ -289,6 +331,24 @@ export default function LifeFeedScreen() {
           })}
         </ScrollView>
 
+        {/* Real-time Keyword / City / Tag Search Bar */}
+        <View className="px-4 mb-3">
+          <View className="flex-row items-center bg-white border border-stone-200 rounded-2xl px-3.5 py-2">
+            <Text className="text-xs mr-2">🔍</Text>
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="단어, 도시(Seoul, Madrid), #문화태그 검색..."
+              className="flex-1 text-xs text-stone-900"
+            />
+            {searchQuery.length > 0 && (
+              <Pressable onPress={() => setSearchQuery("")} className="pl-2">
+                <Text className="text-xs font-bold text-stone-400">✕</Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+
         {/* Photo Cards List */}
         <View className="px-4">
           {isLoading ? (
@@ -298,8 +358,8 @@ export default function LifeFeedScreen() {
                 전 세계 라이프 카드를 8:2 스마트 믹스로 불러오는 중...
               </Text>
             </View>
-          ) : data?.posts && data.posts.length > 0 ? (
-            data.posts.map((post) => (
+          ) : filteredPosts.length > 0 ? (
+            filteredPosts.map((post) => (
               <PhotoCard
                 key={post.id}
                 post={post}
@@ -315,6 +375,7 @@ export default function LifeFeedScreen() {
                 onPress={() => {
                   setSelectedChipId("all");
                   setSelectedAnchor("all");
+                  setSearchQuery("");
                   refetch();
                 }}
                 className="mt-3 px-4 py-2 rounded-xl bg-amber-500"

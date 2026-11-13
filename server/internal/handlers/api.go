@@ -32,16 +32,21 @@ func (h *Handler) RegisterRoutes(e *echo.Echo) {
 	v1.GET("/health", h.HealthCheck)
 	v1.GET("/posts", h.GetPosts)
 	v1.POST("/posts", h.CreatePost)
+	v1.DELETE("/posts/:id", h.DeletePost)
 	v1.POST("/ai/cultural-copilot", h.CulturalCopilot)
 	v1.POST("/ai/contextual-translate", h.ContextualTranslate)
 	v1.GET("/posts/:id/polishes", h.GetPostPolishes)
 	v1.POST("/posts/:id/polishes", h.CreatePostPolish)
+	v1.POST("/polishes/:id/upvote", h.UpvotePolish)
 	v1.POST("/posts/:id/thanks", h.SendThanksStamp)
 	v1.GET("/bookmarks", h.GetBookmarks)
 	v1.POST("/bookmarks", h.CreateBookmark)
+	v1.DELETE("/bookmarks/:id", h.DeleteBookmark)
 	v1.GET("/study/quiz", h.GetStudyQuiz)
 	v1.POST("/study/complete", h.CompleteStudy)
 	v1.GET("/profile", h.GetProfile)
+	v1.PATCH("/profile", h.UpdateProfile)
+	v1.POST("/buddies/:id/toggle", h.ToggleBuddy)
 }
 
 func (h *Handler) HealthCheck(c echo.Context) error {
@@ -502,6 +507,153 @@ func (h *Handler) CompleteStudy(c echo.Context) error {
 	})
 }
 
+// DELETE /api/v1/posts/:id
+func (h *Handler) DeletePost(c echo.Context) error {
+	ctx := c.Request().Context()
+	postID := strings.TrimSpace(c.Param("id"))
+	userID := strings.TrimSpace(c.QueryParam("user_id"))
+	if userID == "" {
+		userID = DefaultDemoUserID
+	}
+	if postID == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "post id is required"})
+	}
+	if err := h.queries.DeletePost(ctx, postID, userID); err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
+	return c.JSON(http.StatusOK, map[string]interface{}{
+		"status": "deleted",
+		"id":     postID,
+	})
+}
+
+// POST /api/v1/polishes/:id/upvote
+func (h *Handler) UpvotePolish(c echo.Context) error {
+	ctx := c.Request().Context()
+	polishID := strings.TrimSpace(c.Param("id"))
+	if polishID == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "polish id is required"})
+	}
+	updated, err := h.queries.UpvoteGentlePolish(ctx, polishID)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
+	return c.JSON(http.StatusOK, map[string]interface{}{
+		"status": "upvoted",
+		"polish": updated,
+	})
+}
+
+// DELETE /api/v1/bookmarks/:id
+func (h *Handler) DeleteBookmark(c echo.Context) error {
+	ctx := c.Request().Context()
+	bookmarkID := strings.TrimSpace(c.Param("id"))
+	userID := strings.TrimSpace(c.QueryParam("user_id"))
+	if userID == "" {
+		userID = DefaultDemoUserID
+	}
+	if bookmarkID == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "bookmark id is required"})
+	}
+	if err := h.queries.DeleteBookmark(ctx, bookmarkID, userID); err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
+	return c.JSON(http.StatusOK, map[string]interface{}{
+		"status": "deleted",
+		"id":     bookmarkID,
+	})
+}
+
+type UpdateProfileRequest struct {
+	UserID           string   `json:"user_id"`
+	Username         string   `json:"username"`
+	NativeLanguage   string   `json:"native_language"`
+	TargetLanguage   string   `json:"target_language"`
+	PreferredRegions []string `json:"preferred_regions"`
+	InterestTags     []string `json:"interest_tags"`
+}
+
+// PATCH /api/v1/profile
+func (h *Handler) UpdateProfile(c echo.Context) error {
+	ctx := c.Request().Context()
+	var req UpdateProfileRequest
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid payload"})
+	}
+	if strings.TrimSpace(req.UserID) == "" {
+		req.UserID = DefaultDemoUserID
+	}
+	current, err := h.queries.GetUserByID(ctx, req.UserID)
+	if err != nil {
+		return c.JSON(http.StatusNotFound, map[string]string{"error": "user not found"})
+	}
+
+	username := strings.TrimSpace(req.Username)
+	if username == "" && current.Username != nil {
+		username = *current.Username
+	}
+	nativeLang := strings.TrimSpace(req.NativeLanguage)
+	if nativeLang == "" && current.NativeLanguage != nil {
+		nativeLang = *current.NativeLanguage
+	}
+	targetLang := strings.TrimSpace(req.TargetLanguage)
+	if targetLang == "" && current.TargetLanguage != nil {
+		targetLang = *current.TargetLanguage
+	}
+	regions := req.PreferredRegions
+	if regions == nil {
+		regions = current.PreferredRegions
+	}
+	tags := req.InterestTags
+	if tags == nil {
+		tags = current.InterestTags
+	}
+
+	updated, err := h.queries.UpdateUserProfile(ctx, db.UpdateUserProfileParams{
+		UserID:           req.UserID,
+		Username:         username,
+		NativeLanguage:   nativeLang,
+		TargetLanguage:   targetLang,
+		PreferredRegions: regions,
+		InterestTags:     tags,
+	})
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
+	return c.JSON(http.StatusOK, map[string]interface{}{
+		"status": "updated",
+		"user":   updated,
+	})
+}
+
+type ToggleBuddyRequest struct {
+	UserID string `json:"user_id"`
+}
+
+// POST /api/v1/buddies/:id/toggle
+func (h *Handler) ToggleBuddy(c echo.Context) error {
+	ctx := c.Request().Context()
+	buddyID := strings.TrimSpace(c.Param("id"))
+	var req ToggleBuddyRequest
+	_ = c.Bind(&req)
+	userID := strings.TrimSpace(req.UserID)
+	if userID == "" {
+		userID = DefaultDemoUserID
+	}
+	if buddyID == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "buddy id is required"})
+	}
+	connected, err := h.queries.ToggleBuddyConnection(ctx, userID, buddyID)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
+	return c.JSON(http.StatusOK, map[string]interface{}{
+		"status":    "ok",
+		"buddy_id":  buddyID,
+		"connected": connected,
+	})
+}
+
 // GET /api/v1/profile
 func (h *Handler) GetProfile(c echo.Context) error {
 	ctx := c.Request().Context()
@@ -515,13 +667,36 @@ func (h *Handler) GetProfile(c echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
 
-	allPosts, _ := h.queries.ListTargetedPosts(ctx, db.ListTargetedPostsParams{Limit: 30})
+	allPosts, _ := h.queries.ListTargetedPosts(ctx, db.ListTargetedPostsParams{Limit: 50})
+
+	// Attach polishes to allPosts so profile gallery & buddy modals have full polish lists
+	allPostIDs := make([]string, 0, len(allPosts))
+	for idx := range allPosts {
+		allPosts[idx].Polishes = []db.GentlePolish{}
+		allPostIDs = append(allPostIDs, allPosts[idx].ID)
+	}
+	if allPolishes, err := h.queries.ListPolishesByPostIDs(ctx, allPostIDs); err == nil {
+		byPost := make(map[string][]db.GentlePolish, len(allPosts))
+		for _, pol := range allPolishes {
+			byPost[pol.PostID] = append(byPost[pol.PostID], pol)
+		}
+		for idx := range allPosts {
+			if list, ok := byPost[allPosts[idx].ID]; ok {
+				allPosts[idx].Polishes = list
+			}
+		}
+	}
+
 	myPosts := []db.FeedPostRow{}
+	latestPostByUser := make(map[string]db.FeedPostRow)
 	goldenCardCount := 0
 	totalBookmarks := 0
 	totalThanks := 0
 
 	for _, p := range allPosts {
+		if _, exists := latestPostByUser[p.UserID]; !exists && p.UserID != "" {
+			latestPostByUser[p.UserID] = p
+		}
 		if p.UserID != userID {
 			continue
 		}
@@ -533,44 +708,122 @@ func (h *Handler) GetProfile(c echo.Context) error {
 		totalThanks += int(p.ThanksStampCount)
 	}
 
-	lifeBuddies := []map[string]interface{}{
-		{
-			"id":              "11111111-1111-4111-8111-111111111103",
-			"username":        "mateo_madrid",
-			"city":            "Madrid, Spain",
-			"native_language": "es",
-			"target_language": "ko",
-			"avatar_url":      "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80",
-			"match_score":     96,
-			"shared_tags":     []string{"#CafeCulture", "#NightWalk", "#Untranslatable"},
-			"recent_word":     "Sobremesa (소브레메사)",
-			"status_message":  "서울의 퇴근길 포장마차 문화를 배우고 싶어요!",
-		},
-		{
-			"id":              "11111111-1111-4111-8111-111111111102",
-			"username":        "haruka_tokyo",
-			"city":            "Tokyo, Japan",
-			"native_language": "ja",
-			"target_language": "ko",
-			"avatar_url":      "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=200&auto=format&fit=crop&q=80",
-			"match_score":     93,
-			"shared_tags":     []string{"#Untranslatable", "#MorningRoutine", "#Photography"},
-			"recent_word":     "木漏れ日 (코모레비)",
-			"status_message":  "한국어의 감각적인 형용사들을 매일 스크랩하고 있어요 🌿",
-		},
-		{
-			"id":              "11111111-1111-4111-8111-111111111104",
-			"username":        "astrid_stockholm",
-			"city":            "Stockholm, Sweden",
-			"native_language": "sv",
-			"target_language": "ja",
-			"avatar_url":      "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=200&auto=format&fit=crop&q=80",
-			"match_score":     89,
-			"shared_tags":     []string{"#Fika", "#CafeCulture", "#WinterLife"},
-			"recent_word":     "Fika (피카)",
-			"status_message":  "북유럽 겨울의 따뜻한 커피 루틴을 나눠요 ☕",
-		},
+	otherUsers, _ := h.queries.ListOtherUsers(ctx, userID)
+	connectedIDs, err := h.queries.ListConnectedBuddyIDs(ctx, userID)
+	if err != nil || connectedIDs == nil {
+		connectedIDs = []string{}
 	}
+	connectedSet := make(map[string]bool, len(connectedIDs))
+	for _, cid := range connectedIDs {
+		connectedSet[cid] = true
+	}
+
+	myTarget := ""
+	if user.TargetLanguage != nil {
+		myTarget = *user.TargetLanguage
+	}
+	myNative := ""
+	if user.NativeLanguage != nil {
+		myNative = *user.NativeLanguage
+	}
+	myTagSet := make(map[string]bool, len(user.InterestTags))
+	for _, t := range user.InterestTags {
+		myTagSet[strings.ToLower(strings.TrimPrefix(t, "#"))] = true
+	}
+
+	statusByUsername := map[string]string{
+		"mateo_madrid":     "서울의 퇴근길 포장마차 문화를 배우고 싶어요!",
+		"haruka_tokyo":     "한국어의 감각적인 형용사들을 매일 스크랩하고 있어요 🌿",
+		"astrid_stockholm": "북유럽 겨울의 따뜻한 커피 루틴을 나눠요 ☕",
+		"valeria_oaxaca":   "비 오는 밤 따뜻한 핫초코처럼 다정한 표현을 모아요 🍫",
+		"lucas_rio":        "해질녘 바닷가 산책과 보사노바 이야기를 나눠요 🌅",
+	}
+
+	lifeBuddies := make([]map[string]interface{}, 0, len(otherUsers))
+	for _, other := range otherUsers {
+		bNative := "en"
+		if other.NativeLanguage != nil {
+			bNative = *other.NativeLanguage
+		}
+		bTarget := "ko"
+		if other.TargetLanguage != nil {
+			bTarget = *other.TargetLanguage
+		}
+		bUsername := "lensi_buddy"
+		if other.Username != nil {
+			bUsername = *other.Username
+		}
+		bAvatar := ""
+		if other.AvatarUrl != nil {
+			bAvatar = *other.AvatarUrl
+		}
+
+		// Compute shared tags & dynamic match score
+		sharedTags := []string{}
+		for _, tag := range other.InterestTags {
+			norm := strings.ToLower(strings.TrimPrefix(tag, "#"))
+			if myTagSet[norm] {
+				sharedTags = append(sharedTags, "#"+strings.TrimPrefix(tag, "#"))
+			}
+		}
+		if len(sharedTags) == 0 {
+			for idx, tag := range other.InterestTags {
+				if idx >= 3 {
+					break
+				}
+				sharedTags = append(sharedTags, "#"+strings.TrimPrefix(tag, "#"))
+			}
+		}
+
+		matchScore := 76 + len(sharedTags)*6
+		if myTarget != "" && bNative == myTarget {
+			matchScore += 10
+		}
+		if myNative != "" && bTarget == myNative {
+			matchScore += 8
+		}
+		if matchScore > 98 {
+			matchScore = 98
+		}
+
+		city := "Global City"
+		recentWord := "Daily Snap"
+		var recentPost *db.FeedPostRow
+		if post, ok := latestPostByUser[other.ID]; ok {
+			pCopy := post
+			recentPost = &pCopy
+			if post.CityName != "" {
+				city = post.CityName
+			}
+			if post.KeyWord != "" {
+				recentWord = post.KeyWord
+			}
+		}
+
+		statusMsg := statusByUsername[bUsername]
+		if statusMsg == "" {
+			statusMsg = fmt.Sprintf("%s 일상을 공유하며 언어를 나누고 있어요!", city)
+		}
+
+		lifeBuddies = append(lifeBuddies, map[string]interface{}{
+			"id":              other.ID,
+			"username":        bUsername,
+			"city":            city,
+			"native_language": bNative,
+			"target_language": bTarget,
+			"avatar_url":      bAvatar,
+			"match_score":     matchScore,
+			"shared_tags":     sharedTags,
+			"recent_word":     recentWord,
+			"recent_post":     recentPost,
+			"status_message":  statusMsg,
+			"is_connected":    connectedSet[other.ID],
+		})
+	}
+
+	sort.SliceStable(lifeBuddies, func(i, j int) bool {
+		return lifeBuddies[i]["match_score"].(int) > lifeBuddies[j]["match_score"].(int)
+	})
 
 	learnersHelped := totalBookmarks + totalThanks
 	return c.JSON(http.StatusOK, map[string]interface{}{
@@ -585,5 +838,6 @@ func (h *Handler) GetProfile(c echo.Context) error {
 		"my_posts":             myPosts,
 		"buddy_matching_ready": user.StreakCount >= 7,
 		"life_buddies":         lifeBuddies,
+		"connected_buddy_ids":  connectedIDs,
 	})
 }

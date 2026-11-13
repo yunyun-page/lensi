@@ -313,10 +313,10 @@ const createBookmark = `-- name: CreateBookmark :one
 INSERT INTO bookmarks (
   user_id, post_id, saved_word, saved_sentence, contextual_meaning
 ) VALUES (
-  $1::uuid, $2::uuid, $3, $4, $5
+  $1::uuid, NULLIF($2, '')::uuid, $3, $4, $5
 )
 RETURNING
-  id::text, user_id::text, post_id::text, saved_word, saved_sentence,
+  id::text, user_id::text, COALESCE(post_id::text, ''), saved_word, saved_sentence,
   COALESCE(contextual_meaning, ''), COALESCE(mastery_level, 0), COALESCE(is_reviewed, false), created_at
 `
 
@@ -365,7 +365,7 @@ func (q *Queries) IncrementPostBookmarkCount(ctx context.Context, postID string)
 
 const listBookmarksByUser = `-- name: ListBookmarksByUser :many
 SELECT
-  b.id::text, b.user_id::text, b.post_id::text, b.saved_word, b.saved_sentence,
+  b.id::text, b.user_id::text, COALESCE(b.post_id::text, ''), b.saved_word, b.saved_sentence,
   COALESCE(b.contextual_meaning, ''), COALESCE(b.mastery_level, 0), COALESCE(b.is_reviewed, false), b.created_at,
   COALESCE(p.image_url, ''),
   COALESCE(p.audio_url, ''),
@@ -449,5 +449,184 @@ func (q *Queries) GetUserByID(ctx context.Context, userID string) (User, error) 
 		&u.ID, &u.Email, &u.Username, &u.AvatarUrl, &u.NativeLanguage, &u.TargetLanguage,
 		&u.PreferredRegions, &u.InterestTags, &u.StreakCount, &u.CulturalPoints, &u.LastActiveAt,
 	)
+	if u.PreferredRegions == nil {
+		u.PreferredRegions = []string{}
+	}
+	if u.InterestTags == nil {
+		u.InterestTags = []string{}
+	}
 	return u, err
+}
+
+const upvoteGentlePolish = `-- name: UpvoteGentlePolish :one
+WITH updated AS (
+  UPDATE gentle_polishes
+  SET upvotes = COALESCE(upvotes, 0) + 1
+  WHERE id = $1::uuid
+  RETURNING id, post_id, author_id, is_ai_generated, type, suggested_expression, nuance_explanation, upvotes, created_at
+)
+SELECT
+  u.id::text, u.post_id::text, u.author_id::text, COALESCE(u.is_ai_generated, false),
+  COALESCE(u.type, 'polish'), COALESCE(u.suggested_expression, ''),
+  COALESCE(u.nuance_explanation, ''), COALESCE(u.upvotes, 0), u.created_at,
+  COALESCE(usr.username, 'Lensi AI Copilot'),
+  COALESCE(usr.avatar_url, '')
+FROM updated u
+LEFT JOIN users usr ON u.author_id = usr.id
+`
+
+func (q *Queries) UpvoteGentlePolish(ctx context.Context, polishID string) (GentlePolish, error) {
+	row := q.db.QueryRow(ctx, upvoteGentlePolish, polishID)
+	var i GentlePolish
+	err := row.Scan(
+		&i.ID, &i.PostID, &i.AuthorID, &i.IsAiGenerated,
+		&i.Type, &i.SuggestedExpression, &i.NuanceExplanation, &i.Upvotes, &i.CreatedAt,
+		&i.AuthorUsername, &i.AuthorAvatarUrl,
+	)
+	return i, err
+}
+
+const deleteBookmark = `-- name: DeleteBookmark :exec
+DELETE FROM bookmarks
+WHERE id = $1::uuid AND user_id = $2::uuid
+`
+
+func (q *Queries) DeleteBookmark(ctx context.Context, bookmarkID string, userID string) error {
+	_, err := q.db.Exec(ctx, deleteBookmark, bookmarkID, userID)
+	return err
+}
+
+const deletePost = `-- name: DeletePost :exec
+DELETE FROM posts
+WHERE id = $1::uuid AND user_id = $2::uuid
+`
+
+func (q *Queries) DeletePost(ctx context.Context, postID string, userID string) error {
+	_, err := q.db.Exec(ctx, deletePost, postID, userID)
+	return err
+}
+
+const updateUserProfile = `-- name: UpdateUserProfile :one
+UPDATE users
+SET username = $2,
+    native_language = $3,
+    target_language = $4,
+    preferred_regions = $5,
+    interest_tags = $6,
+    last_active_at = now()
+WHERE id = $1::uuid
+RETURNING
+  id::text, email, username, avatar_url, native_language, target_language,
+  COALESCE(preferred_regions, '{}'), COALESCE(interest_tags, '{}'),
+  COALESCE(streak_count, 0), COALESCE(cultural_points, 0), last_active_at
+`
+
+type UpdateUserProfileParams struct {
+	UserID           string   `json:"user_id"`
+	Username         string   `json:"username"`
+	NativeLanguage   string   `json:"native_language"`
+	TargetLanguage   string   `json:"target_language"`
+	PreferredRegions []string `json:"preferred_regions"`
+	InterestTags     []string `json:"interest_tags"`
+}
+
+func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (User, error) {
+	regions := arg.PreferredRegions
+	if regions == nil {
+		regions = []string{}
+	}
+	tags := arg.InterestTags
+	if tags == nil {
+		tags = []string{}
+	}
+	row := q.db.QueryRow(ctx, updateUserProfile,
+		arg.UserID, arg.Username, arg.NativeLanguage, arg.TargetLanguage, regions, tags,
+	)
+	var u User
+	err := row.Scan(
+		&u.ID, &u.Email, &u.Username, &u.AvatarUrl, &u.NativeLanguage, &u.TargetLanguage,
+		&u.PreferredRegions, &u.InterestTags, &u.StreakCount, &u.CulturalPoints, &u.LastActiveAt,
+	)
+	if u.PreferredRegions == nil {
+		u.PreferredRegions = []string{}
+	}
+	if u.InterestTags == nil {
+		u.InterestTags = []string{}
+	}
+	return u, err
+}
+
+const listOtherUsers = `-- name: ListOtherUsers :many
+SELECT
+  id::text, email, username, avatar_url, native_language, target_language,
+  COALESCE(preferred_regions, '{}'), COALESCE(interest_tags, '{}'),
+  COALESCE(streak_count, 0), COALESCE(cultural_points, 0), last_active_at
+FROM users
+WHERE id != $1::uuid
+ORDER BY streak_count DESC, cultural_points DESC
+`
+
+func (q *Queries) ListOtherUsers(ctx context.Context, excludeUserID string) ([]User, error) {
+	rows, err := q.db.Query(ctx, listOtherUsers, excludeUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []User{}
+	for rows.Next() {
+		var u User
+		if err := rows.Scan(
+			&u.ID, &u.Email, &u.Username, &u.AvatarUrl, &u.NativeLanguage, &u.TargetLanguage,
+			&u.PreferredRegions, &u.InterestTags, &u.StreakCount, &u.CulturalPoints, &u.LastActiveAt,
+		); err != nil {
+			return nil, err
+		}
+		if u.PreferredRegions == nil {
+			u.PreferredRegions = []string{}
+		}
+		if u.InterestTags == nil {
+			u.InterestTags = []string{}
+		}
+		items = append(items, u)
+	}
+	return items, rows.Err()
+}
+
+const listConnectedBuddyIDs = `-- name: ListConnectedBuddyIDs :many
+SELECT buddy_id::text
+FROM buddy_connections
+WHERE user_id = $1::uuid
+ORDER BY created_at DESC
+`
+
+func (q *Queries) ListConnectedBuddyIDs(ctx context.Context, userID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listConnectedBuddyIDs, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	return items, rows.Err()
+}
+
+func (q *Queries) ToggleBuddyConnection(ctx context.Context, userID string, buddyID string) (bool, error) {
+	tag, err := q.db.Exec(ctx, `DELETE FROM buddy_connections WHERE user_id = $1::uuid AND buddy_id = $2::uuid`, userID, buddyID)
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() > 0 {
+		return false, nil
+	}
+	if _, err := q.db.Exec(ctx, `INSERT INTO buddy_connections (user_id, buddy_id) VALUES ($1::uuid, $2::uuid) ON CONFLICT DO NOTHING`, userID, buddyID); err != nil {
+		return false, err
+	}
+	_, _ = q.IncrementUserCulturalPoints(ctx, userID, 5)
+	return true, nil
 }

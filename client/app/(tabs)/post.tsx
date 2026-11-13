@@ -18,12 +18,18 @@ import Animated, {
   useAnimatedStyle,
   withSpring,
 } from "react-native-reanimated";
-import { createLensiPost, requestCulturalCopilot } from "../../lib/api";
+import {
+  createLensiPost,
+  playVoiceOrSpeak,
+  requestCulturalCopilot,
+  stopVoiceOrSpeak,
+} from "../../lib/api";
 import {
   isSupabaseConfigured,
   STORAGE_BUCKETS,
   uploadLensiMedia,
 } from "../../lib/supabase";
+import { DailyAnchor } from "../../lib/types";
 
 const SAMPLE_PHOTOS = [
   {
@@ -67,20 +73,44 @@ const CULTURE_TAG_OPTIONS = [
   "#오늘의온도",
 ];
 
+const LANGUAGE_OPTIONS = ["ko", "ja", "es", "sv", "pt", "en"];
+const REGION_OPTIONS = [
+  { code: "east-asia", label: "🏮 동아시아" },
+  { code: "mediterranean", label: "🍋 지중해" },
+  { code: "nordic", label: "🌲 북유럽" },
+  { code: "latin-america", label: "🌵 라틴" },
+];
+const ANCHOR_OPTIONS: { key: DailyAnchor; label: string }[] = [
+  { key: "morning", label: "☀️ 아침" },
+  { key: "lunch", label: "🥘 식탁" },
+  { key: "evening", label: "🌆 창문·퇴근" },
+  { key: "night", label: "🌙 밤" },
+  { key: "untranslatable", label: "✨ 고유어" },
+];
+
 export default function PostCreateScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ missionWord?: string }>();
 
   const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
+  const [customPhotoUri, setCustomPhotoUri] = useState<string | null>(null);
+  const [showUrlInput, setShowUrlInput] = useState(false);
+  const [customUrlDraft, setCustomUrlDraft] = useState("");
   const [manipulatedPhotoUri, setManipulatedPhotoUri] = useState<string | null>(
     null
   );
   const [exifStripped, setExifStripped] = useState(true);
   const [faceBlurEnabled, setFaceBlurEnabled] = useState(false);
 
+  // City / Language / Region Metadata
+  const [cityName, setCityName] = useState(SAMPLE_PHOTOS[0].city);
+  const [languageCode, setLanguageCode] = useState(SAMPLE_PHOTOS[0].lang);
+  const [regionCode, setRegionCode] = useState(SAMPLE_PHOTOS[0].region);
+
   // 10-second voice note recording state
   const [isRecording, setIsRecording] = useState(false);
+  const [isPreviewingAudio, setIsPreviewingAudio] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [recordedVoiceUri, setRecordedVoiceUri] = useState<string | null>(null);
   const [recordingObj, setRecordingObj] = useState<Audio.Recording | null>(
@@ -91,13 +121,16 @@ export default function PostCreateScreen() {
   const [keyWord, setKeyWord] = useState(params.missionWord || "");
   const [caption, setCaption] = useState("");
   const [culturalTip, setCulturalTip] = useState("");
+  const [customTagInput, setCustomTagInput] = useState("");
+  const [availableTags, setAvailableTags] = useState<string[]>(
+    CULTURE_TAG_OPTIONS
+  );
   const [selectedTags, setSelectedTags] = useState<string[]>([
     "#시원하다의뉘앙스",
     "#퇴근길루틴",
   ]);
-  const [dailyAnchor, setDailyAnchor] = useState<
-    "morning" | "lunch" | "evening" | "night" | "untranslatable"
-  >("evening");
+  const [dailyAnchor, setDailyAnchor] = useState<DailyAnchor>("evening");
+  const [publishError, setPublishError] = useState<string | null>(null);
 
   useEffect(() => {
     if (params.missionWord) {
@@ -141,8 +174,12 @@ export default function PostCreateScreen() {
 
   const handleSelectPhotoAndStripExif = async (idx: number) => {
     setSelectedPhotoIdx(idx);
+    setCustomPhotoUri(null);
+    const target = SAMPLE_PHOTOS[idx];
+    setCityName(target.city);
+    setLanguageCode(target.lang);
+    setRegionCode(target.region);
     try {
-      const target = SAMPLE_PHOTOS[idx];
       const result = await ImageManipulator.manipulateAsync(
         target.uri,
         [{ resize: { width: 900 } }],
@@ -154,6 +191,36 @@ export default function PostCreateScreen() {
       setManipulatedPhotoUri(null);
       setExifStripped(true);
     }
+  };
+
+  const handlePickLocalFileWeb = () => {
+    if (typeof document === "undefined") return;
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async () => {
+        if (typeof reader.result === "string") {
+          setCustomPhotoUri(reader.result);
+          setManipulatedPhotoUri(reader.result);
+          setExifStripped(true);
+        }
+      };
+      reader.readAsDataURL(file);
+    };
+    input.click();
+  };
+
+  const handleApplyCustomUrl = () => {
+    const trimmed = customUrlDraft.trim();
+    if (!trimmed) return;
+    setCustomPhotoUri(trimmed);
+    setManipulatedPhotoUri(null);
+    setShowUrlInput(false);
+    setExifStripped(true);
   };
 
   const handleStartRecording = async () => {
@@ -193,6 +260,37 @@ export default function PostCreateScreen() {
     }
   };
 
+  const handlePreviewVoice = async () => {
+    if (isPreviewingAudio) {
+      setIsPreviewingAudio(false);
+      await stopVoiceOrSpeak();
+      return;
+    }
+    const textToSpeak =
+      [keyWord.trim(), caption.trim()].filter(Boolean).join(". ") ||
+      "오늘의 일상을 Lensi와 함께 기록해요";
+    await playVoiceOrSpeak({
+      audioUrl: recordedVoiceUri,
+      text: textToSpeak,
+      langCode: languageCode,
+      onStart: () => setIsPreviewingAudio(true),
+      onEnd: () => setIsPreviewingAudio(false),
+    });
+  };
+
+  const handleAddCustomTag = () => {
+    const raw = customTagInput.trim();
+    if (!raw) return;
+    const normalized = raw.startsWith("#") ? raw : `#${raw}`;
+    if (!availableTags.includes(normalized)) {
+      setAvailableTags((prev) => [...prev, normalized]);
+    }
+    if (!selectedTags.includes(normalized)) {
+      setSelectedTags((prev) => [...prev, normalized]);
+    }
+    setCustomTagInput("");
+  };
+
   // AI Cultural Copilot Mutation
   const copilotMutation = useMutation({
     mutationFn: () =>
@@ -201,7 +299,7 @@ export default function PostCreateScreen() {
         caption:
           caption ||
           "퇴근길 찬 바람 맞으며 먹는 붕어빵과 뜨거운 어묵 국물, 속이 시원하다!",
-        language_code: SAMPLE_PHOTOS[selectedPhotoIdx].lang,
+        language_code: languageCode,
       }),
     onSuccess: (res) => {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
@@ -218,6 +316,9 @@ export default function PostCreateScreen() {
       setCulturalTip(res.cultural_tip);
       if (res.suggested_tags && res.suggested_tags.length > 0) {
         setSelectedTags(res.suggested_tags);
+        setAvailableTags((prev) =>
+          Array.from(new Set([...prev, ...res.suggested_tags]))
+        );
       }
     },
   });
@@ -225,8 +326,9 @@ export default function PostCreateScreen() {
   // Publish Post Mutation
   const publishMutation = useMutation({
     mutationFn: async () => {
+      setPublishError(null);
       const sample = SAMPLE_PHOTOS[selectedPhotoIdx];
-      let finalImageUrl = sample.uri;
+      let finalImageUrl = customPhotoUri || sample.uri;
       let finalAudioUrl =
         recordedVoiceUri ||
         "https://cdn.lensi.app/voices/ko-bungeoppang-siwonhada.mp3";
@@ -243,7 +345,7 @@ export default function PostCreateScreen() {
               "image/jpeg"
             );
           } catch {
-            // keep sample fallback URL if upload fails
+            // keep selected/data fallback URL if anonymous storage policy blocks
           }
         }
         if (
@@ -274,9 +376,9 @@ export default function PostCreateScreen() {
         image_url: finalImageUrl,
         audio_url: finalAudioUrl,
         daily_anchor: dailyAnchor,
-        language_code: sample.lang,
-        region_code: sample.region,
-        city_name: sample.city,
+        language_code: languageCode,
+        region_code: regionCode,
+        city_name: cityName.trim() || sample.city,
       });
     },
     onSuccess: () => {
@@ -284,11 +386,16 @@ export default function PostCreateScreen() {
         () => {}
       );
       queryClient.invalidateQueries({ queryKey: ["postsFeed"] });
+      queryClient.invalidateQueries({ queryKey: ["exploreSnaps"] });
       queryClient.invalidateQueries({ queryKey: ["userProfile"] });
       setKeyWord("");
       setCaption("");
       setCulturalTip("");
+      setCustomPhotoUri(null);
       router.push("/(tabs)");
+    },
+    onError: () => {
+      setPublishError("라이프 카드 발행에 실패했어요. 잠시 후 다시 시도해주세요.");
     },
   });
 
@@ -298,7 +405,7 @@ export default function PostCreateScreen() {
     );
   };
 
-  const activePhoto = SAMPLE_PHOTOS[selectedPhotoIdx];
+  const activePhotoUri = customPhotoUri || SAMPLE_PHOTOS[selectedPhotoIdx].uri;
 
   return (
     <View className="flex-1 bg-[#FAF7F2]">
@@ -357,14 +464,14 @@ export default function PostCreateScreen() {
         <View className="rounded-3xl overflow-hidden bg-white border border-stone-200 mb-4">
           <View className="relative h-52 bg-stone-900">
             <Image
-              source={{ uri: activePhoto.uri }}
+              source={{ uri: activePhotoUri }}
               className="w-full h-full"
               resizeMode="cover"
               blurRadius={faceBlurEnabled ? 6 : 0}
             />
             <View className="absolute top-3 left-3 bg-black/70 px-3 py-1.5 rounded-full">
               <Text className="text-white text-xs font-bold">
-                📍 광역 도시 표시: {activePhoto.city}
+                📍 광역 도시 표시: {cityName}
               </Text>
             </View>
             {exifStripped && (
@@ -376,32 +483,162 @@ export default function PostCreateScreen() {
             )}
           </View>
 
-          {/* Sample Photo Switcher & Privacy Toggles */}
+          {/* Sample Photo Switcher, File Upload & Privacy Toggles */}
           <View className="p-3.5">
-            <Text className="text-xs font-bold text-stone-700 mb-2">
-              📷 일상 스냅 선택 (ImageManipulator EXIF 자동 클리닝)
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              {SAMPLE_PHOTOS.map((item, idx) => (
+            <View className="flex-row items-center justify-between mb-2">
+              <Text className="text-xs font-bold text-stone-700">
+                📷 사진 선택 또는 내 기기에서 업로드
+              </Text>
+              <View className="flex-row items-center">
                 <Pressable
-                  key={item.label}
-                  onPress={() => handleSelectPhotoAndStripExif(idx)}
-                  className={`mr-2 px-3 py-1.5 rounded-xl border ${
-                    selectedPhotoIdx === idx
-                      ? "bg-stone-900 border-stone-900"
-                      : "bg-stone-50 border-stone-200"
-                  }`}
+                  onPress={handlePickLocalFileWeb}
+                  className="mr-1.5 px-2.5 py-1.5 rounded-xl bg-amber-100 border border-amber-300"
                 >
-                  <Text
-                    className={`text-xs font-bold ${
-                      selectedPhotoIdx === idx ? "text-white" : "text-stone-700"
-                    }`}
-                  >
-                    {item.label}
+                  <Text className="text-[11px] font-extrabold text-amber-900">
+                    📁 사진 파일 선택
                   </Text>
                 </Pressable>
-              ))}
+                <Pressable
+                  onPress={() => setShowUrlInput((prev) => !prev)}
+                  className="px-2.5 py-1.5 rounded-xl bg-stone-100 border border-stone-200"
+                >
+                  <Text className="text-[11px] font-bold text-stone-700">
+                    🔗 URL
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {showUrlInput && (
+              <View className="flex-row items-center mb-2.5">
+                <TextInput
+                  value={customUrlDraft}
+                  onChangeText={setCustomUrlDraft}
+                  placeholder="https://... 이미지 URL 붙여넣기"
+                  className="flex-1 bg-stone-50 border border-stone-200 rounded-xl px-3 py-1.5 text-xs text-stone-900 mr-2"
+                />
+                <Pressable
+                  onPress={handleApplyCustomUrl}
+                  className="px-3 py-2 rounded-xl bg-stone-900"
+                >
+                  <Text className="text-white text-xs font-bold">적용</Text>
+                </Pressable>
+              </View>
+            )}
+
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              {SAMPLE_PHOTOS.map((item, idx) => {
+                const isSelected =
+                  !customPhotoUri && selectedPhotoIdx === idx;
+                return (
+                  <Pressable
+                    key={item.label}
+                    onPress={() => handleSelectPhotoAndStripExif(idx)}
+                    className={`mr-2 px-3 py-1.5 rounded-xl border ${
+                      isSelected
+                        ? "bg-stone-900 border-stone-900"
+                        : "bg-stone-50 border-stone-200"
+                    }`}
+                  >
+                    <Text
+                      className={`text-xs font-bold ${
+                        isSelected ? "text-white" : "text-stone-700"
+                      }`}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </ScrollView>
+
+            {/* Editable City, Language, Region & Anchor */}
+            <View className="mt-3 pt-3 border-t border-stone-100">
+              <Text className="text-xs font-extrabold text-stone-800 mb-2">
+                🌍 촬영 도시 · 언어 · 문화권 · 시간대 설정
+              </Text>
+              <View className="flex-row items-center mb-2">
+                <TextInput
+                  value={cityName}
+                  onChangeText={setCityName}
+                  placeholder="예: Seoul, Korea"
+                  className="flex-1 bg-stone-50 border border-stone-200 rounded-xl px-3 py-1.5 text-xs font-bold text-stone-900 mr-2"
+                />
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  {LANGUAGE_OPTIONS.map((lang) => (
+                    <Pressable
+                      key={lang}
+                      onPress={() => setLanguageCode(lang)}
+                      className={`mr-1 px-2.5 py-1.5 rounded-lg border ${
+                        languageCode === lang
+                          ? "bg-amber-500 border-amber-600"
+                          : "bg-stone-50 border-stone-200"
+                      }`}
+                    >
+                      <Text
+                        className={`text-[11px] font-extrabold uppercase ${
+                          languageCode === lang
+                            ? "text-stone-950"
+                            : "text-stone-600"
+                        }`}
+                      >
+                        {lang}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                className="mb-2"
+              >
+                {REGION_OPTIONS.map((r) => (
+                  <Pressable
+                    key={r.code}
+                    onPress={() => setRegionCode(r.code)}
+                    className={`mr-1.5 px-2.5 py-1 rounded-full border ${
+                      regionCode === r.code
+                        ? "bg-stone-900 border-stone-900"
+                        : "bg-white border-stone-200"
+                    }`}
+                  >
+                    <Text
+                      className={`text-[11px] font-bold ${
+                        regionCode === r.code ? "text-white" : "text-stone-600"
+                      }`}
+                    >
+                      {r.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                {ANCHOR_OPTIONS.map((a) => (
+                  <Pressable
+                    key={a.key}
+                    onPress={() => setDailyAnchor(a.key)}
+                    className={`mr-1.5 px-2.5 py-1 rounded-full border ${
+                      dailyAnchor === a.key
+                        ? "bg-amber-100 border-amber-400"
+                        : "bg-stone-50 border-stone-200"
+                    }`}
+                  >
+                    <Text
+                      className={`text-[11px] font-bold ${
+                        dailyAnchor === a.key
+                          ? "text-amber-900"
+                          : "text-stone-600"
+                      }`}
+                    >
+                      {a.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </View>
 
             <View className="flex-row items-center justify-between mt-3 pt-3 border-t border-stone-100">
               <View>
@@ -409,7 +646,7 @@ export default function PostCreateScreen() {
                   🫣 얼굴·민감 영역 안심 블러 (Privacy Blur)
                 </Text>
                 <Text className="text-[11px] text-stone-500">
-                  정밀 GPS 좌표 대신 광역 도시명({activePhoto.city})만 노출됩니다
+                  정밀 GPS 좌표 대신 광역 도시명({cityName})만 노출됩니다
                 </Text>
               </View>
               <Pressable
@@ -430,38 +667,58 @@ export default function PostCreateScreen() {
           </View>
         </View>
 
-        {/* 10s Voice Note Recorder (Expo AV) */}
-        <View className="p-4 rounded-3xl bg-white border border-stone-200 mb-4 flex-row items-center justify-between">
-          <View className="flex-1 mr-3">
-            <Text className="text-xs font-extrabold text-stone-900">
-              🎙️ 10초 원어민 보이스 노트 (Expo AV)
-            </Text>
-            <Text className="text-[11px] text-stone-500 mt-0.5">
-              {isRecording
-                ? `녹음 중... (${recordingSeconds}/10초) 현장 소리와 억양을 담아보세요`
-                : recordedVoiceUri
-                ? "✅ 10초 보이스 노트가 첨부되었습니다!"
-                : "오늘의 단어를 현지 억양으로 발음해주면 외국인 친구들에게 큰 도움이 돼요"}
-            </Text>
+        {/* 10s Voice Note Recorder & Preview */}
+        <View className="p-4 rounded-3xl bg-white border border-stone-200 mb-4">
+          <View className="flex-row items-center justify-between">
+            <View className="flex-1 mr-3">
+              <Text className="text-xs font-extrabold text-stone-900">
+                🎙️ 10초 원어민 보이스 노트 (Expo AV)
+              </Text>
+              <Text className="text-[11px] text-stone-500 mt-0.5">
+                {isRecording
+                  ? `녹음 중... (${recordingSeconds}/10초) 현장 소리와 억양을 담아보세요`
+                  : recordedVoiceUri
+                  ? "✅ 10초 보이스 노트가 첨부되었습니다!"
+                  : "오늘의 단어를 현지 억양으로 발음해주면 외국인 친구들에게 큰 도움이 돼요"}
+              </Text>
+            </View>
+
+            <View className="flex-row items-center">
+              <Pressable
+                onPress={handlePreviewVoice}
+                className={`mr-2 px-3 py-2.5 rounded-2xl border ${
+                  isPreviewingAudio
+                    ? "bg-amber-100 border-amber-400"
+                    : "bg-stone-100 border-stone-200"
+                }`}
+              >
+                <Text className="text-stone-800 text-xs font-extrabold">
+                  {isPreviewingAudio ? "⏹ 중지" : "🔊 미리듣기"}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={
+                  isRecording ? handleStopRecording : handleStartRecording
+                }
+                className={`px-4 py-2.5 rounded-2xl ${
+                  isRecording
+                    ? "bg-rose-600"
+                    : recordedVoiceUri
+                    ? "bg-emerald-700"
+                    : "bg-stone-900"
+                }`}
+              >
+                <Text className="text-white text-xs font-extrabold">
+                  {isRecording
+                    ? "⏹ 녹음 완료"
+                    : recordedVoiceUri
+                    ? "🔄 다시 녹음"
+                    : "🎙️ 10초 녹음"}
+                </Text>
+              </Pressable>
+            </View>
           </View>
-          <Pressable
-            onPress={isRecording ? handleStopRecording : handleStartRecording}
-            className={`px-4 py-2.5 rounded-2xl ${
-              isRecording
-                ? "bg-rose-600"
-                : recordedVoiceUri
-                ? "bg-emerald-700"
-                : "bg-stone-900"
-            }`}
-          >
-            <Text className="text-white text-xs font-extrabold">
-              {isRecording
-                ? "⏹ 녹음 완료"
-                : recordedVoiceUri
-                ? "🔄 다시 녹음"
-                : "🎙️ 10초 녹음"}
-            </Text>
-          </Pressable>
         </View>
 
         {/* 3-Slot Form */}
@@ -535,18 +792,34 @@ export default function PostCreateScreen() {
                 <ActivityIndicator size="small" color="#1C1917" />
               ) : (
                 <Text className="text-stone-950 text-xs font-extrabold">
-                  ✨ AI 문화 설명 자동 완성 (Gemini 1.5 Flash)
+                  ✨ AI 문화 설명 자동 완성 (Gemini 2.5 Flash)
                 </Text>
               )}
             </Pressable>
           </View>
 
-          {/* Culture Tag Chips */}
+          {/* Culture Tag Chips + Custom Tag Adder */}
           <Text className="text-xs font-extrabold text-stone-800 mt-4 mb-2">
-            🏷️ 문화 칩 태그 선택
+            🏷️ 문화 칩 태그 선택 또는 직접 추가
           </Text>
+          <View className="flex-row items-center mb-2.5">
+            <TextInput
+              value={customTagInput}
+              onChangeText={setCustomTagInput}
+              onSubmitEditing={handleAddCustomTag}
+              placeholder="#나만의문화태그 입력 후 추가..."
+              className="flex-1 bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 text-xs text-stone-900 mr-2"
+            />
+            <Pressable
+              onPress={handleAddCustomTag}
+              className="px-3.5 py-2 rounded-xl bg-stone-900"
+            >
+              <Text className="text-white text-xs font-bold">+ 태그 추가</Text>
+            </Pressable>
+          </View>
+
           <View className="flex-row flex-wrap">
-            {CULTURE_TAG_OPTIONS.map((tag) => {
+            {availableTags.map((tag) => {
               const selected = selectedTags.includes(tag);
               return (
                 <Pressable
@@ -570,6 +843,14 @@ export default function PostCreateScreen() {
             })}
           </View>
         </View>
+
+        {publishError && (
+          <View className="mb-3 p-3 rounded-2xl bg-rose-50 border border-rose-200">
+            <Text className="text-xs font-bold text-rose-700">
+              {publishError}
+            </Text>
+          </View>
+        )}
 
         {/* Submit Button */}
         <Pressable
