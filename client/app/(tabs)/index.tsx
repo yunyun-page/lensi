@@ -252,7 +252,7 @@ export default function LifeFeedScreen() {
                 </Text>
               </View>
             </View>
-            <Text className="text-[13px] text-[#6E6A63] mt-0.5">
+            <Text className="text-[13px] text-[#6E6A63] mt-0.5 mwg-balance">
               교과서 대신 전 세계 사람들의 오늘을 읽다
             </Text>
           </View>
@@ -350,10 +350,10 @@ export default function LifeFeedScreen() {
                 </Text>
               </View>
 
-              <Text className="text-[17px] font-bold text-[#161514] mt-1 leading-6">
+              <Text className="text-[17px] font-bold text-[#161514] mt-1 leading-6 mwg-balance">
                 “{dailyPrompt.title}”
               </Text>
-              <Text className="text-[15px] text-[#6E6A63] mt-1.5 leading-6">
+              <Text className="text-[15px] text-[#6E6A63] mt-1.5 leading-6 mwg-pretty">
                 {dailyPrompt.prompt_question}
               </Text>
 
@@ -467,11 +467,12 @@ export default function LifeFeedScreen() {
                 </Text>
               </View>
             ) : filteredPosts.length > 0 ? (
-              filteredPosts.map((post) => (
+              filteredPosts.map((post, idx) => (
                 <PhotoCard
                   key={post.id}
                   post={post}
                   onScrapWord={handleOpenScrapSheet}
+                  isBelowFold={idx >= 2}
                 />
               ))
             ) : (

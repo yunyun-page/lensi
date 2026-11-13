@@ -2,14 +2,79 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  color-scheme: light;
+  accent-color: #c25e00;
+  --scrollbar-thumb: #78716c;
+  --scrollbar-track: #f6f4ef;
+}
+
+::selection {
+  background-color: #f5c26b;
+  color: #161514;
+}
+
+html {
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: auto;
+}
+
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border-radius: 9999px;
+    border: 3px solid var(--scrollbar-track);
+  }
+}
+
 html,
 body,
 #root {
   background-color: #f6f4ef;
   color: #161514;
   font-family: "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  line-height: 1.5;
+  text-align: start;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   word-break: keep-all;
   overflow-wrap: break-word;
+}
+
+/* Targeted typographic wrapping (improve-text-layout-and-legibility) */
+.mwg-balance {
+  text-wrap: balance;
+}
+
+.mwg-pretty {
+  text-wrap: pretty;
+}
+
+/* Below-the-fold feed card rendering deferral (defer-rendering-heavy-content) */
+.mwg-deferred-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 520px;
+}
+
+/* Accessible focus outlines & compositor-only transitions (natural-interactions) */
+:where(a, button, input, select, textarea, [role="button"], [tabindex]):focus-visible {
+  outline: 2px solid #c25e00;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mwg-interactive {
+    transition-property: transform, opacity;
+    transition-duration: 180ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
 }

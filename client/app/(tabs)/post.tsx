@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -7,6 +7,9 @@ import {
   Pressable,
   Image,
   ActivityIndicator,
+  Platform,
+  NativeSyntheticEvent,
+  TextInputKeyPressEventData,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -294,6 +297,20 @@ export default function PostCreateScreen() {
     });
   };
 
+  const customTagInputRef = useRef<TextInput>(null);
+  const lastCompositionEndRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const node = customTagInputRef.current as unknown as HTMLElement | null;
+    if (!node || typeof node.addEventListener !== "function") return;
+    const onCompositionEnd = () => {
+      lastCompositionEndRef.current = Date.now();
+    };
+    node.addEventListener("compositionend", onCompositionEnd);
+    return () => node.removeEventListener("compositionend", onCompositionEnd);
+  }, []);
+
   const handleAddCustomTag = () => {
     const raw = customTagInput.trim();
     if (!raw) return;
@@ -305,6 +322,37 @@ export default function PostCreateScreen() {
       setSelectedTags((prev) => [...prev, normalized]);
     }
     setCustomTagInput("");
+  };
+
+  const isImeComposingEnter = (
+    nativeEvent?: TextInputKeyPressEventData & {
+      isComposing?: boolean;
+      keyCode?: number;
+    }
+  ) =>
+    Boolean(nativeEvent?.isComposing) ||
+    nativeEvent?.keyCode === 229 ||
+    Date.now() - lastCompositionEndRef.current < 50;
+
+  const handleCustomTagKeyPress = (
+    e: NativeSyntheticEvent<TextInputKeyPressEventData>
+  ) => {
+    const native = e.nativeEvent as TextInputKeyPressEventData & {
+      isComposing?: boolean;
+      keyCode?: number;
+    };
+    if (native.key !== "Enter") return;
+    if (isImeComposingEnter(native)) {
+      e.preventDefault?.();
+      return;
+    }
+    e.preventDefault?.();
+    handleAddCustomTag();
+  };
+
+  const handleCustomTagSubmitEditing = () => {
+    if (isImeComposingEnter()) return;
+    handleAddCustomTag();
   };
 
   const copilotMutation = useMutation({
@@ -881,9 +929,11 @@ export default function PostCreateScreen() {
             </Text>
             <View className="flex-row items-center mb-3">
               <TextInput
+                ref={customTagInputRef}
                 value={customTagInput}
                 onChangeText={setCustomTagInput}
-                onSubmitEditing={handleAddCustomTag}
+                onKeyPress={handleCustomTagKeyPress}
+                onSubmitEditing={handleCustomTagSubmitEditing}
                 placeholder="#나만의문화태그 입력 후 추가"
                 placeholderTextColor="#8C877E"
                 className="min-h-[46px] flex-1 bg-[#FAF8F4] border border-[#E6E3DC] rounded-xl px-3.5 py-2 text-[14px] text-[#161514] mr-2"

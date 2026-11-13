@@ -34,9 +34,14 @@ import {
 interface PhotoCardProps {
   post: FeedPost;
   onScrapWord: (word: string, sentence: string, post: FeedPost) => void;
+  isBelowFold?: boolean;
 }
 
-export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
+export const PhotoCard: React.FC<PhotoCardProps> = ({
+  post,
+  onScrapWord,
+  isBelowFold = false,
+}) => {
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [isSlowAudio, setIsSlowAudio] = useState(false);
   const [translation, setTranslation] =
@@ -204,7 +209,11 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
   const captionWords = post.caption.split(/\s+/);
 
   return (
-    <View className="mb-7 rounded-[24px] bg-white border border-[#E6E3DC] overflow-hidden shadow-sm">
+    <View
+      className={`mb-7 rounded-[24px] bg-white border border-[#E6E3DC] overflow-hidden shadow-sm ${
+        isBelowFold ? "mwg-deferred-card" : ""
+      }`}
+    >
       {/* Author & Editorial Header */}
       <View className="flex-row items-center justify-between px-5 py-4 border-b border-[#F1EFE9]">
         <View className="flex-row items-center flex-1 mr-3">
@@ -408,7 +417,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
                 현지 문화 속뜻 (Cultural Note)
               </Text>
             </View>
-            <Text className="text-[15px] text-[#2C2A27] leading-6">
+            <Text className="text-[15px] text-[#2C2A27] leading-6 mwg-pretty">
               {post.cultural_tip}
             </Text>
           </View>
@@ -460,11 +469,11 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
             <Text className="text-[13px] text-[#6E6A63] mb-1.5 leading-5">
               직역: {translation.literal_translation}
             </Text>
-            <Text className="text-[16px] font-bold text-[#161514] mb-3 leading-6">
+            <Text className="text-[16px] font-bold text-[#161514] mb-3 leading-6 mwg-pretty">
               {translation.natural_translation}
             </Text>
             <View className="p-3.5 rounded-xl bg-white border border-[#E6E3DC] mb-3">
-              <Text className="text-[15px] text-[#2C2A27] leading-6">
+              <Text className="text-[15px] text-[#2C2A27] leading-6 mwg-pretty">
                 {translation.nuance_bridge}
               </Text>
             </View>
