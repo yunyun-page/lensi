@@ -14,6 +14,7 @@ import * as Haptics from "expo-haptics";
 import {
   createBookmarkScrap,
   fetchBookmarks,
+  fetchDailyPrompt,
   fetchPostsFeed,
   fetchUserProfile,
 } from "../../lib/api";
@@ -98,6 +99,11 @@ export default function LifeFeedScreen() {
   const { data: bookmarksData } = useQuery({
     queryKey: ["bookmarks"],
     queryFn: () => fetchBookmarks(),
+  });
+
+  const { data: dailyPrompt } = useQuery({
+    queryKey: ["dailyPrompt"],
+    queryFn: fetchDailyPrompt,
   });
 
   const targetLanguage = (profileData?.user?.target_language || "es").toLowerCase();
@@ -299,6 +305,73 @@ export default function LifeFeedScreen() {
               })}
             </ScrollView>
           </View>
+
+          {/* Daily Global Prompt (BeReal-style shared topic challenge) */}
+          {dailyPrompt && (
+            <View className="mt-3 p-4 rounded-3xl bg-amber-50 border-2 border-amber-300">
+              <View className="flex-row items-center justify-between mb-1">
+                <View className="px-2.5 py-0.5 rounded-full bg-amber-400">
+                  <Text className="text-[10px] font-black text-stone-950">
+                    🌍 오늘의 글로벌 동시 챌린지
+                  </Text>
+                </View>
+                <Text className="text-[11px] font-bold text-amber-800">
+                  👥 {dailyPrompt.participants.toLocaleString()}명 참여 · +{dailyPrompt.reward_points}P
+                </Text>
+              </View>
+
+              <Text className="text-sm font-black text-stone-900 mt-1">
+                “{dailyPrompt.title}”
+              </Text>
+              <Text className="text-xs text-stone-600 mt-0.5 leading-4">
+                {dailyPrompt.prompt_question}
+              </Text>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                className="mt-2.5"
+              >
+                {Object.entries(dailyPrompt.keywords_by_lang).map(
+                  ([lang, phrase]) => (
+                    <View
+                      key={lang}
+                      className="mr-1.5 px-2.5 py-1 rounded-xl bg-white border border-amber-200"
+                    >
+                      <Text className="text-[11px] font-bold text-stone-800">
+                        <Text className="text-amber-700 uppercase">
+                          [{lang}]{" "}
+                        </Text>
+                        {phrase}
+                      </Text>
+                    </View>
+                  )
+                )}
+              </ScrollView>
+
+              <Pressable
+                onPress={() =>
+                  router.push({
+                    pathname: "/(tabs)/post",
+                    params: {
+                      missionWord:
+                        dailyPrompt.keywords_by_lang[targetLanguage] ||
+                        dailyPrompt.keywords_by_lang.ko ||
+                        dailyPrompt.title,
+                      promptTitle: dailyPrompt.title,
+                      suggestedTag: dailyPrompt.suggested_tag,
+                      suggestedAnchor: dailyPrompt.anchor,
+                    },
+                  })
+                }
+                className="mt-3 bg-stone-900 py-2.5 px-4 rounded-2xl flex-row items-center justify-center"
+              >
+                <Text className="text-amber-300 text-xs font-black">
+                  📸 이 주제로 내 일상 기록하고 +{dailyPrompt.reward_points}P 받기 →
+                </Text>
+              </Pressable>
+            </View>
+          )}
         </View>
 
         {/* Horizontal Filter Chips */}

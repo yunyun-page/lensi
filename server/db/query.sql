@@ -162,3 +162,30 @@ SELECT buddy_id::text FROM buddy_connections
 WHERE user_id = $1
 ORDER BY created_at DESC;
 
+-- name: UpdateBookmarkMastery :one
+UPDATE bookmarks
+SET mastery_level = GREATEST(0, COALESCE(mastery_level, 0) + $3),
+    is_reviewed = $4
+WHERE id = $1 AND user_id = $2
+RETURNING *;
+
+-- name: ListBuddyMessages :many
+SELECT
+  bm.id::text, bm.sender_id::text, bm.receiver_id::text, bm.message,
+  COALESCE(bm.shared_word, ''), bm.created_at,
+  COALESCE(u.username, 'lensi_buddy') AS sender_username,
+  COALESCE(u.avatar_url, '') AS sender_avatar
+FROM buddy_messages bm
+LEFT JOIN users u ON bm.sender_id = u.id
+WHERE (bm.sender_id = $1 AND bm.receiver_id = $2)
+   OR (bm.sender_id = $2 AND bm.receiver_id = $1)
+ORDER BY bm.created_at ASC;
+
+-- name: CreateBuddyMessage :one
+INSERT INTO buddy_messages (
+  sender_id, receiver_id, message, shared_word
+) VALUES (
+  $1, $2, $3, $4
+)
+RETURNING *;
+

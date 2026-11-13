@@ -23,17 +23,26 @@ import {
   completeStudySession,
   createBookmarkScrap,
   deleteBookmark,
+  evaluatePronunciationShadowing,
   fetchBookmarks,
   fetchStudyQuiz,
   playVoiceOrSpeak,
+  updateBookmarkMastery,
 } from "../../lib/api";
-import { CompleteStudyResponse } from "../../lib/types";
+import { CompleteStudyResponse, ShadowingResult } from "../../lib/types";
 
 export default function StudyPipelineScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const [subTab, setSubTab] = useState<"quiz" | "vocab">("quiz");
+  const [subTab, setSubTab] = useState<"quiz" | "srs" | "vocab">("quiz");
+
+  // SRS Flashcard & Pronunciation Shadowing state
+  const [srsIdx, setSrsIdx] = useState(0);
+  const [isCardFlipped, setIsCardFlipped] = useState(false);
+  const [isShadowing, setIsShadowing] = useState(false);
+  const [shadowResult, setShadowResult] = useState<ShadowingResult | null>(null);
+  const [srsToast, setSrsToast] = useState<string | null>(null);
 
   // Quiz state
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -209,6 +218,46 @@ export default function StudyPipelineScreen() {
     });
   };
 
+  const srsMutation = useMutation({
+    mutationFn: (vars: {
+      bookmarkId: string;
+      rating: "hard" | "good" | "easy";
+    }) => updateBookmarkMastery(vars.bookmarkId, vars.rating),
+    onSuccess: (res) => {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+        () => {}
+      );
+      queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
+      queryClient.invalidateQueries({ queryKey: ["userProfile"] });
+      setIsCardFlipped(false);
+      setShadowResult(null);
+      if (bookmarks.length > 1) {
+        setSrsIdx((prev) => (prev + 1) % bookmarks.length);
+      }
+      const msg =
+        res.points_awarded > 0
+          ? `마스터리 Lv.${res.bookmark.mastery_level} 달성! (+${res.points_awarded} Cultural P)`
+          : "어려움 표시됨 · 다음 복습 순번에 다시 보여드릴게요!";
+      setSrsToast(msg);
+      setTimeout(() => setSrsToast(null), 2800);
+    },
+  });
+
+  const activeSrsCard =
+    bookmarks.length > 0 ? bookmarks[srsIdx % bookmarks.length] : null;
+
+  const handleRunShadowing = async () => {
+    if (!activeSrsCard || isShadowing) return;
+    setIsShadowing(true);
+    setShadowResult(null);
+    const result = await evaluatePronunciationShadowing({
+      targetText: activeSrsCard.saved_sentence,
+      langCode: activeSrsCard.post_language_code || "es",
+    });
+    setShadowResult(result);
+    setIsShadowing(false);
+  };
+
   return (
     <View className="flex-1 bg-[#FAF7F2]">
       {/* Top Streak Counter & Collected Words Header */}
@@ -237,7 +286,7 @@ export default function StudyPipelineScreen() {
           </View>
         </View>
 
-        {/* Sub-Tab Switcher: 3분 복습 퀴즈 vs 내 스크랩 단어장 */}
+        {/* Sub-Tab Switcher: 3분 복습 퀴즈 / SRS 플래시카드 & 쉐도잉 / 내 스크랩 단어장 */}
         <View className="flex-row bg-stone-100 p-1 rounded-2xl mt-3">
           <Pressable
             onPress={() => setSubTab("quiz")}
@@ -246,11 +295,25 @@ export default function StudyPipelineScreen() {
             }`}
           >
             <Text
-              className={`text-xs font-extrabold ${
+              className={`text-[11px] font-extrabold ${
                 subTab === "quiz" ? "text-stone-900" : "text-stone-500"
               }`}
             >
-              🎯 3분 복습 퀴즈
+              🎯 3분 퀴즈
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setSubTab("srs")}
+            className={`flex-1 py-2 rounded-xl items-center ${
+              subTab === "srs" ? "bg-white" : "bg-transparent"
+            }`}
+          >
+            <Text
+              className={`text-[11px] font-extrabold ${
+                subTab === "srs" ? "text-emerald-800" : "text-stone-500"
+              }`}
+            >
+              🃏 플래시카드·쉐도잉
             </Text>
           </Pressable>
           <Pressable
@@ -260,11 +323,11 @@ export default function StudyPipelineScreen() {
             }`}
           >
             <Text
-              className={`text-xs font-extrabold ${
+              className={`text-[11px] font-extrabold ${
                 subTab === "vocab" ? "text-amber-800" : "text-stone-500"
               }`}
             >
-              📚 내 스크랩 단어장 ({bookmarks.length})
+              📚 단어장 ({bookmarks.length})
             </Text>
           </Pressable>
         </View>
@@ -274,7 +337,249 @@ export default function StudyPipelineScreen() {
         className="flex-1"
         contentContainerStyle={{ padding: 16, paddingBottom: 38 }}
       >
-        {subTab === "vocab" ? (
+        {subTab === "srs" ? (
+          /* SRS Flashcard & Pronunciation Shadowing Mode (Anki/ELSA-inspired) */
+          <View>
+            {srsToast && (
+              <View className="mb-3 px-4 py-2.5 rounded-2xl bg-emerald-800">
+                <Text className="text-white text-xs font-bold text-center">
+                  ✨ {srsToast}
+                </Text>
+              </View>
+            )}
+
+            {!activeSrsCard ? (
+              <View className="p-8 rounded-3xl bg-white border border-stone-200 items-center">
+                <Text className="text-sm font-bold text-stone-700">
+                  아직 플래시카드로 복습할 단어가 없어요
+                </Text>
+              </View>
+            ) : (
+              <View>
+                <View className="flex-row items-center justify-between mb-2.5">
+                  <Text className="text-xs font-extrabold text-emerald-900">
+                    🃏 SRS 간격 반복 카드 {(srsIdx % bookmarks.length) + 1} /{" "}
+                    {bookmarks.length}
+                  </Text>
+                  <View className="px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300">
+                    <Text className="text-[11px] font-black text-amber-900">
+                      현재 Lv.{activeSrsCard.mastery_level}{" "}
+                      {activeSrsCard.is_reviewed ? "· 복습 완료" : "· 미복습"}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Flippable Flashcard */}
+                <Pressable
+                  onPress={() => setIsCardFlipped((prev) => !prev)}
+                  className="rounded-3xl bg-white border-2 border-stone-900 overflow-hidden shadow-sm mb-3"
+                >
+                  {activeSrsCard.post_image_url ? (
+                    <Image
+                      source={{ uri: activeSrsCard.post_image_url }}
+                      className="w-full h-44 bg-stone-200"
+                      resizeMode="cover"
+                    />
+                  ) : null}
+
+                  <View className="p-5 items-center">
+                    <View className="px-2.5 py-0.5 rounded-full bg-stone-100 mb-2">
+                      <Text className="text-[10px] font-bold text-stone-600 uppercase">
+                        {isCardFlipped
+                          ? "뒷면 · 뜻 & 문화적 맥락"
+                          : `앞면 · ${(
+                              activeSrsCard.post_language_code || "es"
+                            ).toUpperCase()} · ${
+                              activeSrsCard.post_city_name || "Lensi"
+                            }`}
+                      </Text>
+                    </View>
+
+                    <Text className="text-2xl font-black text-stone-900 text-center">
+                      {activeSrsCard.saved_word}
+                    </Text>
+
+                    {!isCardFlipped ? (
+                      <View className="mt-3 items-center">
+                        <Text className="text-xs text-stone-700 text-center leading-5">
+                          “{activeSrsCard.saved_sentence}”
+                        </Text>
+                        <Text className="text-[11px] font-bold text-amber-700 mt-4">
+                          👆 카드를 탭해서 뜻과 문화 팁 확인하기
+                        </Text>
+                      </View>
+                    ) : (
+                      <View className="w-full mt-3 p-3.5 rounded-2xl bg-amber-50 border border-amber-200">
+                        <Text className="text-xs font-extrabold text-amber-950 mb-1">
+                          💡 문맥적 의미
+                        </Text>
+                        <Text className="text-xs text-stone-800 leading-5">
+                          {activeSrsCard.contextual_meaning}
+                        </Text>
+                        {activeSrsCard.post_cultural_tip ? (
+                          <Text className="text-[11px] text-stone-600 mt-2 leading-4">
+                            🌏 {activeSrsCard.post_cultural_tip}
+                          </Text>
+                        ) : null}
+                      </View>
+                    )}
+                  </View>
+                </Pressable>
+
+                {/* Audio Speed + Pronunciation Shadowing Controls */}
+                <View className="p-4 rounded-3xl bg-white border border-stone-200 mb-3">
+                  <Text className="text-xs font-black text-stone-900 mb-2.5">
+                    🎙️ 원어민 음성 따라 말하기 (Shadowing Practice)
+                  </Text>
+                  <View className="flex-row flex-wrap items-center mb-2.5">
+                    <Pressable
+                      onPress={() =>
+                        playVoiceOrSpeak({
+                          audioUrl: activeSrsCard.post_audio_url,
+                          text: activeSrsCard.saved_sentence,
+                          langCode: activeSrsCard.post_language_code || "es",
+                          rate: 0.92,
+                          onStart: () => setSpeakingId("srs-normal"),
+                          onEnd: () => setSpeakingId(null),
+                        })
+                      }
+                      className={`mr-2 mb-2 px-3 py-2 rounded-xl border ${
+                        speakingId === "srs-normal"
+                          ? "bg-amber-400 border-amber-500"
+                          : "bg-stone-100 border-stone-200"
+                      }`}
+                    >
+                      <Text className="text-xs font-extrabold text-stone-900">
+                        {speakingId === "srs-normal"
+                          ? "🔊 재생 중..."
+                          : "🔊 1.0x 원어민 발음"}
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() =>
+                        playVoiceOrSpeak({
+                          audioUrl: activeSrsCard.post_audio_url,
+                          text: activeSrsCard.saved_sentence,
+                          langCode: activeSrsCard.post_language_code || "es",
+                          rate: 0.6,
+                          onStart: () => setSpeakingId("srs-slow"),
+                          onEnd: () => setSpeakingId(null),
+                        })
+                      }
+                      className={`mr-2 mb-2 px-3 py-2 rounded-xl border ${
+                        speakingId === "srs-slow"
+                          ? "bg-amber-400 border-amber-500"
+                          : "bg-stone-100 border-stone-200"
+                      }`}
+                    >
+                      <Text className="text-xs font-extrabold text-stone-900">
+                        🐢 0.6x 느리게 듣기
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      onPress={handleRunShadowing}
+                      disabled={isShadowing}
+                      className={`mb-2 px-3.5 py-2 rounded-xl ${
+                        isShadowing ? "bg-rose-600" : "bg-emerald-700"
+                      }`}
+                    >
+                      <Text className="text-white text-xs font-extrabold">
+                        {isShadowing
+                          ? "🎧 음성 인식 중..."
+                          : "🎙️ 따라 말하기 체크"}
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  {shadowResult && (
+                    <View className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200">
+                      <View className="flex-row items-center justify-between mb-1">
+                        <Text className="text-xs font-black text-emerald-950">
+                          🎯 발음 쉐도잉 정확도
+                        </Text>
+                        <View className="px-2.5 py-0.5 rounded-full bg-emerald-700">
+                          <Text className="text-white text-xs font-black">
+                            {shadowResult.accuracyScore}%
+                          </Text>
+                        </View>
+                      </View>
+                      <Text className="text-[11px] text-stone-700 mb-1">
+                        인식된 발화: “{shadowResult.recognizedText}”
+                      </Text>
+                      <Text className="text-xs font-bold text-emerald-900">
+                        {shadowResult.feedback}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+
+                {/* SRS 3-Level Spaced Repetition Rating Buttons */}
+                <View className="p-3.5 rounded-3xl bg-stone-900">
+                  <Text className="text-amber-300 text-xs font-extrabold mb-2.5 text-center">
+                    이 표현이 얼마나 잘 기억났나요? (DB 마스터리 즉시 반영)
+                  </Text>
+                  <View className="flex-row justify-between">
+                    <Pressable
+                      onPress={() =>
+                        srsMutation.mutate({
+                          bookmarkId: activeSrsCard.id,
+                          rating: "hard",
+                        })
+                      }
+                      disabled={srsMutation.isPending}
+                      className="flex-1 mr-1.5 py-2.5 px-2 rounded-2xl bg-rose-950 border border-rose-500 items-center"
+                    >
+                      <Text className="text-rose-200 text-xs font-black">
+                        😓 어려움
+                      </Text>
+                      <Text className="text-rose-300 text-[10px] mt-0.5">
+                        다시 복습
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() =>
+                        srsMutation.mutate({
+                          bookmarkId: activeSrsCard.id,
+                          rating: "good",
+                        })
+                      }
+                      disabled={srsMutation.isPending}
+                      className="flex-1 mx-1 py-2.5 px-2 rounded-2xl bg-emerald-700 items-center"
+                    >
+                      <Text className="text-white text-xs font-black">
+                        🙂 보통
+                      </Text>
+                      <Text className="text-emerald-200 text-[10px] mt-0.5">
+                        Lv+1 · +5P
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() =>
+                        srsMutation.mutate({
+                          bookmarkId: activeSrsCard.id,
+                          rating: "easy",
+                        })
+                      }
+                      disabled={srsMutation.isPending}
+                      className="flex-1 ml-1.5 py-2.5 px-2 rounded-2xl bg-amber-400 items-center"
+                    >
+                      <Text className="text-stone-950 text-xs font-black">
+                        ⚡ 완벽
+                      </Text>
+                      <Text className="text-stone-800 text-[10px] font-bold mt-0.5">
+                        Lv+2 · +10P
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              </View>
+            )}
+          </View>
+        ) : subTab === "vocab" ? (
           /* Vocabulary Book Tab */
           <View>
             <View className="flex-row items-center justify-between mb-3">

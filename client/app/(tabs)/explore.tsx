@@ -12,6 +12,7 @@ import {
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   createBookmarkScrap,
+  fetchBookmarks,
   fetchPostsFeed,
   playVoiceOrSpeak,
 } from "../../lib/api";
@@ -130,6 +131,11 @@ export default function ExploreScreen() {
       }),
   });
 
+  const { data: bookmarksData } = useQuery({
+    queryKey: ["bookmarks"],
+    queryFn: () => fetchBookmarks(),
+  });
+
   const scrapMutation = useMutation({
     mutationFn: createBookmarkScrap,
     onSuccess: (_, variables) => {
@@ -145,6 +151,38 @@ export default function ExploreScreen() {
   });
 
   const allPosts = data?.posts || [];
+  const allBookmarks = bookmarksData?.bookmarks || [];
+
+  const PASSPORT_CITIES = [
+    { key: "Seoul", label: "Seoul", flag: "🇰🇷", stampTitle: "붕세권" },
+    { key: "Tokyo", label: "Tokyo", flag: "🇯🇵", stampTitle: "木漏れ日" },
+    { key: "Madrid", label: "Madrid", flag: "🇪🇸", stampTitle: "Sobremesa" },
+    { key: "Stockholm", label: "Stockholm", flag: "🇸🇪", stampTitle: "Fika" },
+    { key: "Oaxaca", label: "Oaxaca", flag: "🇲🇽", stampTitle: "Apapachar" },
+    { key: "Rio", label: "Rio", flag: "🇧🇷", stampTitle: "Saudade" },
+  ];
+
+  const passportStamps = useMemo(() => {
+    return PASSPORT_CITIES.map((c) => {
+      const bmCount = allBookmarks.filter((b) =>
+        (b.post_city_name || "").toLowerCase().includes(c.key.toLowerCase())
+      ).length;
+      const postMatch = allPosts.find((p) =>
+        p.city_name.toLowerCase().includes(c.key.toLowerCase())
+      );
+      const isCollected = bmCount > 0 || c.key === "Seoul";
+      return {
+        ...c,
+        bmCount,
+        isCollected,
+        samplePost: postMatch || null,
+      };
+    });
+  }, [allBookmarks, allPosts]);
+
+  const unlockedPassportCount = passportStamps.filter(
+    (s) => s.isCollected
+  ).length;
 
   const filteredSnaps = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -286,6 +324,65 @@ export default function ExploreScreen() {
         className="flex-1"
         contentContainerStyle={{ padding: 16, paddingBottom: 36 }}
       >
+        {/* Cultural Passport Stamp Book (Slowly-inspired) */}
+        <View className="mb-4 p-4 rounded-3xl bg-white border-2 border-amber-300">
+          <View className="flex-row items-center justify-between mb-1">
+            <Text className="text-sm font-black text-stone-900">
+              🛂 나의 세계 문화 여권 (Cultural Passport)
+            </Text>
+            <View className="px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300">
+              <Text className="text-[11px] font-black text-amber-900">
+                {unlockedPassportCount} / {passportStamps.length} 스탬프 해금
+              </Text>
+            </View>
+          </View>
+          <Text className="text-[11px] text-stone-500 mb-3">
+            각 도시의 표현을 단어장에 수집할수록 스탬프가 찍혀요! 스탬프를 탭해
+            해당 도시 스냅을 바로 필터링하세요.
+          </Text>
+
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            {passportStamps.map((stamp) => {
+              const active =
+                searchQuery.trim().toLowerCase() === stamp.key.toLowerCase();
+              return (
+                <Pressable
+                  key={stamp.key}
+                  onPress={() => setSearchQuery(active ? "" : stamp.key)}
+                  className={`mr-2.5 w-24 p-2.5 rounded-2xl items-center border-2 ${
+                    active
+                      ? "bg-stone-900 border-amber-400"
+                      : stamp.isCollected
+                      ? "bg-amber-50 border-amber-300"
+                      : "bg-stone-50 border-stone-200 opacity-65"
+                  }`}
+                >
+                  <Text className="text-2xl mb-1">{stamp.flag}</Text>
+                  <Text
+                    className={`text-xs font-black ${
+                      active ? "text-amber-300" : "text-stone-900"
+                    }`}
+                  >
+                    {stamp.label}
+                  </Text>
+                  <Text
+                    className={`text-[10px] font-bold mt-0.5 ${
+                      active
+                        ? "text-stone-300"
+                        : stamp.isCollected
+                        ? "text-emerald-700"
+                        : "text-stone-400"
+                    }`}
+                    numberOfLines={1}
+                  >
+                    {stamp.isCollected ? `✓ ${stamp.stampTitle}` : "🔒 미수집"}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+
         {/* Section 1: Continent / Cultural Region Grid */}
         <View className="flex-row items-center justify-between mb-2.5">
           <Text className="text-sm font-extrabold text-stone-900">

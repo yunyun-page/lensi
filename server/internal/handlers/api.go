@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v4"
 
@@ -42,11 +43,15 @@ func (h *Handler) RegisterRoutes(e *echo.Echo) {
 	v1.GET("/bookmarks", h.GetBookmarks)
 	v1.POST("/bookmarks", h.CreateBookmark)
 	v1.DELETE("/bookmarks/:id", h.DeleteBookmark)
+	v1.PATCH("/bookmarks/:id/mastery", h.UpdateBookmarkMastery)
+	v1.GET("/daily-prompt", h.GetDailyPrompt)
 	v1.GET("/study/quiz", h.GetStudyQuiz)
 	v1.POST("/study/complete", h.CompleteStudy)
 	v1.GET("/profile", h.GetProfile)
 	v1.PATCH("/profile", h.UpdateProfile)
 	v1.POST("/buddies/:id/toggle", h.ToggleBuddy)
+	v1.GET("/buddies/:id/messages", h.GetBuddyMessages)
+	v1.POST("/buddies/:id/messages", h.SendBuddyMessage)
 }
 
 func (h *Handler) HealthCheck(c echo.Context) error {
@@ -839,5 +844,162 @@ func (h *Handler) GetProfile(c echo.Context) error {
 		"buddy_matching_ready": user.StreakCount >= 7,
 		"life_buddies":         lifeBuddies,
 		"connected_buddy_ids":  connectedIDs,
+	})
+}
+
+// GET /api/v1/daily-prompt
+func (h *Handler) GetDailyPrompt(c echo.Context) error {
+	prompts := []map[string]interface{}{
+		{
+			"id":               "global-prompt-warm-soul-food",
+			"date":             time.Now().Format("2006-01-02"),
+			"anchor":           "evening",
+			"title":            "오늘 하루 나를 위로해 준 따뜻한 음식이나 음료는?",
+			"subtitle":         "BeReal처럼 전 세계 학습자들이 같은 질문에 각자의 언어와 문화로 답하고 있어요",
+			"prompt_question":  "퇴근길 어묵 국물, 스웨덴의 피카 커피, 멕시코의 핫초코처럼 오늘 당신의 마음을 녹여준 한 컷을 공유해보세요.",
+			"reward_points":    30,
+			"participants":     1284,
+			"suggested_tag":    "#오늘의위로한잔",
+			"keywords_by_lang": map[string]string{
+				"ko": "속이 시원하다 · 따끈한 국물",
+				"es": "Apapachar · Chocolate caliente",
+				"ja": "ほっとする · 温かいお茶",
+				"sv": "Fika · Kanelbulle",
+				"pt": "Aconchego · Cafezinho",
+			},
+		},
+		{
+			"id":               "global-prompt-sunlight-corner",
+			"date":             time.Now().Format("2006-01-02"),
+			"anchor":           "morning",
+			"title":            "지금 내 창밖이나 산책길에서 만난 빛과 풍경은?",
+			"subtitle":         "같은 시간, 지구 반대편 사람들은 어떤 햇살과 바람 속에서 하루를 여는지 비교해보세요",
+			"prompt_question":  "도쿄의 코모레비(木漏れ日)나 리우의 노을처럼, 사진으로만 담기 아까운 지금 이 순간의 단어를 남겨보세요.",
+			"reward_points":    30,
+			"participants":     942,
+			"suggested_tag":    "#지금우리도시하늘",
+			"keywords_by_lang": map[string]string{
+				"ko": "윤슬 · 산들바람",
+				"ja": "木漏れ日 (코모레비)",
+				"es": "Sobremesa · Brisa",
+				"sv": "Lagom · Morgonljus",
+				"pt": "Saudade · Pôr do sol",
+			},
+		},
+	}
+
+	idx := time.Now().YearDay() % len(prompts)
+	return c.JSON(http.StatusOK, prompts[idx])
+}
+
+type UpdateBookmarkMasteryRequest struct {
+	UserID string `json:"user_id"`
+	Rating string `json:"rating"` // "hard" | "good" | "easy"
+}
+
+// PATCH /api/v1/bookmarks/:id/mastery
+func (h *Handler) UpdateBookmarkMastery(c echo.Context) error {
+	ctx := c.Request().Context()
+	bookmarkID := strings.TrimSpace(c.Param("id"))
+	if bookmarkID == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "bookmark id is required"})
+	}
+	var req UpdateBookmarkMasteryRequest
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid payload"})
+	}
+	if strings.TrimSpace(req.UserID) == "" {
+		req.UserID = DefaultDemoUserID
+	}
+
+	var delta int32
+	var reviewed bool
+	var rewardPoints int32
+	switch strings.ToLower(strings.TrimSpace(req.Rating)) {
+	case "hard":
+		delta = 0
+		reviewed = false
+		rewardPoints = 0
+	case "easy":
+		delta = 2
+		reviewed = true
+		rewardPoints = 10
+	default: // "good"
+		delta = 1
+		reviewed = true
+		rewardPoints = 5
+	}
+
+	updated, err := h.queries.UpdateBookmarkMastery(ctx, bookmarkID, req.UserID, delta, reviewed)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
+	if rewardPoints > 0 {
+		_, _ = h.queries.IncrementUserCulturalPoints(ctx, req.UserID, rewardPoints)
+	}
+	return c.JSON(http.StatusOK, map[string]interface{}{
+		"status":         "updated",
+		"rating":         req.Rating,
+		"points_awarded": rewardPoints,
+		"bookmark":       updated,
+	})
+}
+
+// GET /api/v1/buddies/:id/messages
+func (h *Handler) GetBuddyMessages(c echo.Context) error {
+	ctx := c.Request().Context()
+	buddyID := strings.TrimSpace(c.Param("id"))
+	userID := strings.TrimSpace(c.QueryParam("user_id"))
+	if userID == "" {
+		userID = DefaultDemoUserID
+	}
+	if buddyID == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "buddy id is required"})
+	}
+	messages, err := h.queries.ListBuddyMessages(ctx, userID, buddyID)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
+	return c.JSON(http.StatusOK, map[string]interface{}{
+		"messages": messages,
+		"count":    len(messages),
+	})
+}
+
+type SendBuddyMessageRequest struct {
+	UserID     string `json:"user_id"`
+	Message    string `json:"message"`
+	SharedWord string `json:"shared_word"`
+}
+
+// POST /api/v1/buddies/:id/messages
+func (h *Handler) SendBuddyMessage(c echo.Context) error {
+	ctx := c.Request().Context()
+	buddyID := strings.TrimSpace(c.Param("id"))
+	var req SendBuddyMessageRequest
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid payload"})
+	}
+	if strings.TrimSpace(req.Message) == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "message is required"})
+	}
+	if strings.TrimSpace(req.UserID) == "" {
+		req.UserID = DefaultDemoUserID
+	}
+	if buddyID == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "buddy id is required"})
+	}
+
+	msg, err := h.queries.CreateBuddyMessage(ctx, req.UserID, buddyID, strings.TrimSpace(req.Message), strings.TrimSpace(req.SharedWord))
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
+	h.queries.EnsureBuddyConnected(ctx, req.UserID, buddyID)
+	_, _ = h.queries.IncrementUserCulturalPoints(ctx, req.UserID, 10)
+
+	return c.JSON(http.StatusCreated, map[string]interface{}{
+		"status":         "sent",
+		"points_awarded": 10,
+		"message":        msg,
 	})
 }

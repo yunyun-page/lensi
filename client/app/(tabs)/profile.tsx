@@ -14,11 +14,13 @@ import * as Haptics from "expo-haptics";
 import {
   createBookmarkScrap,
   deleteLensiPost,
+  fetchBuddyMessages,
   fetchUserProfile,
+  sendBuddyMessage,
   toggleLifeBuddy,
   updateUserProfile,
 } from "../../lib/api";
-import { FeedPost } from "../../lib/types";
+import { BuddyMessage, FeedPost, LifeBuddy } from "../../lib/types";
 import { PhotoCard } from "../../components/PhotoCard";
 
 const LANG_OPTIONS = ["ko", "es", "ja", "sv", "pt", "en"];
@@ -55,15 +57,59 @@ export default function ProfileImpactScreen() {
   const [draftRegions, setDraftRegions] = useState<string[]>([]);
   const [draftTags, setDraftTags] = useState<string[]>([]);
 
+  // 1:1 Cultural Postcard Exchange modal state (Slowly / Tandem inspired)
+  const [postcardBuddy, setPostcardBuddy] = useState<LifeBuddy | null>(null);
+  const [postcardText, setPostcardText] = useState("");
+  const [postcardWord, setPostcardWord] = useState("");
+
   const { data, isLoading } = useQuery({
     queryKey: ["userProfile"],
     queryFn: fetchUserProfile,
+  });
+
+  const { data: postcardData, isLoading: isPostcardLoading } = useQuery({
+    queryKey: ["buddyMessages", postcardBuddy?.id],
+    queryFn: () => fetchBuddyMessages(postcardBuddy!.id),
+    enabled: Boolean(postcardBuddy?.id),
   });
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
   };
+
+  const sendPostcardMutation = useMutation({
+    mutationFn: ({
+      buddyId,
+      message,
+      sharedWord,
+    }: {
+      buddyId: string;
+      message: string;
+      sharedWord?: string;
+    }) =>
+      sendBuddyMessage(buddyId, {
+        message,
+        shared_word: sharedWord?.trim() || undefined,
+      }),
+    onSuccess: (res) => {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+        () => {}
+      );
+      setPostcardText("");
+      setPostcardWord("");
+      queryClient.invalidateQueries({
+        queryKey: ["buddyMessages", postcardBuddy?.id],
+      });
+      queryClient.invalidateQueries({ queryKey: ["userProfile"] });
+      showToast(
+        `✉️ 엽서를 보냈어요! (+${res.points_awarded}pt 적립 & 버디 자동 연결)`
+      );
+    },
+    onError: () => {
+      showToast("엽서 전송에 실패했어요. 잠시 후 다시 시도해주세요.");
+    },
+  });
 
   const updateProfileMutation = useMutation({
     mutationFn: updateUserProfile,
@@ -441,13 +487,13 @@ export default function ProfileImpactScreen() {
                       최근 공유: {buddy.recent_word}
                     </Text>
 
-                    <View className="flex-row items-center">
+                    <View className="flex-row flex-wrap items-center">
                       {buddy.recent_post && (
                         <Pressable
                           onPress={() =>
                             setSelectedPostModal(buddy.recent_post!)
                           }
-                          className="mr-2 px-3 py-2 rounded-xl bg-stone-100 border border-stone-200"
+                          className="mr-2 mb-1 px-3 py-2 rounded-xl bg-stone-100 border border-stone-200"
                         >
                           <Text className="text-stone-800 text-xs font-bold">
                             📍 포토 카드 보기
@@ -456,9 +502,21 @@ export default function ProfileImpactScreen() {
                       )}
 
                       <Pressable
+                        onPress={() => {
+                          setPostcardBuddy(buddy);
+                          setPostcardWord(buddy.recent_word || "");
+                        }}
+                        className="mr-2 mb-1 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200"
+                      >
+                        <Text className="text-amber-900 text-xs font-extrabold">
+                          ✉️ 엽서 주고받기
+                        </Text>
+                      </Pressable>
+
+                      <Pressable
                         onPress={() => toggleBuddyMutation.mutate(buddy.id)}
                         disabled={toggleBuddyMutation.isPending}
-                        className={`px-3.5 py-2 rounded-xl ${
+                        className={`mb-1 px-3.5 py-2 rounded-xl ${
                           isConnected ? "bg-emerald-700" : "bg-stone-900"
                         }`}
                       >
@@ -693,6 +751,161 @@ export default function ProfileImpactScreen() {
                   : "✅ 프로필 설정 저장하기"}
               </Text>
             </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* 1:1 Cultural Postcard Exchange Modal (Slowly / Tandem inspired) */}
+      <Modal
+        visible={Boolean(postcardBuddy)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setPostcardBuddy(null)}
+      >
+        <View className="flex-1 bg-black/55 justify-end sm:justify-center sm:items-center p-0 sm:p-4">
+          <View className="bg-[#FAF7F2] w-full max-w-lg rounded-t-3xl sm:rounded-3xl p-5 max-h-[88%]">
+            {postcardBuddy && (
+              <>
+                <View className="flex-row items-center justify-between mb-3 pb-3 border-b border-stone-200">
+                  <View className="flex-row items-center">
+                    <Image
+                      source={{ uri: postcardBuddy.avatar_url }}
+                      className="w-10 h-10 rounded-full bg-stone-200 mr-3"
+                    />
+                    <View>
+                      <Text className="text-sm font-black text-stone-900">
+                        ✉️ @{postcardBuddy.username}님과의 문화 엽서함
+                      </Text>
+                      <Text className="text-[11px] text-stone-500">
+                        📍 {postcardBuddy.city} ·{" "}
+                        {postcardBuddy.native_language.toUpperCase()} ↔{" "}
+                        {postcardBuddy.target_language.toUpperCase()} · 오늘의 단어 1개씩 교환
+                      </Text>
+                    </View>
+                  </View>
+                  <Pressable
+                    onPress={() => setPostcardBuddy(null)}
+                    className="px-2.5 py-1 rounded-full bg-stone-200"
+                  >
+                    <Text className="text-xs font-bold text-stone-700">
+                      닫기 ✕
+                    </Text>
+                  </Pressable>
+                </View>
+
+                <ScrollView
+                  className="max-h-72 mb-4"
+                  showsVerticalScrollIndicator={false}
+                >
+                  {isPostcardLoading ? (
+                    <View className="py-8 items-center">
+                      <ActivityIndicator size="small" color="#D97706" />
+                      <Text className="text-xs text-stone-500 mt-2">
+                        주고받은 엽서를 불러오는 중...
+                      </Text>
+                    </View>
+                  ) : (postcardData?.messages?.length || 0) === 0 ? (
+                    <View className="py-8 px-4 rounded-2xl bg-white border border-stone-200 items-center">
+                      <Text className="text-2xl mb-1.5">📮</Text>
+                      <Text className="text-xs font-bold text-stone-800 text-center">
+                        아직 주고받은 문화 엽서가 없어요.
+                      </Text>
+                      <Text className="text-[11px] text-stone-500 text-center mt-1">
+                        첫 엽서와 오늘의 단어를 보내면 자동으로 라이프 버디가 연결되고 +10pt가 적립돼요!
+                      </Text>
+                    </View>
+                  ) : (
+                    postcardData?.messages.map((msg: BuddyMessage) => {
+                      const isMine = msg.sender_id === user.id;
+                      return (
+                        <View
+                          key={msg.id}
+                          className={`mb-2.5 p-3.5 rounded-2xl border ${
+                            isMine
+                              ? "bg-amber-50 border-amber-200 ml-6"
+                              : "bg-white border-stone-200 mr-6"
+                          }`}
+                        >
+                          <View className="flex-row items-center justify-between mb-1">
+                            <Text className="text-[11px] font-black text-stone-800">
+                              {isMine
+                                ? `나 (@${user.username})`
+                                : `@${msg.sender_username || postcardBuddy.username}`}
+                            </Text>
+                            <Text className="text-[10px] text-stone-400">
+                              {new Date(msg.created_at).toLocaleDateString()}
+                            </Text>
+                          </View>
+
+                          {Boolean(msg.shared_word) && (
+                            <View className="self-start px-2.5 py-0.5 rounded-full bg-emerald-100 border border-emerald-200 mb-1.5">
+                              <Text className="text-[11px] font-extrabold text-emerald-900">
+                                🏷️ 오늘의 교환 단어: {msg.shared_word}
+                              </Text>
+                            </View>
+                          )}
+
+                          <Text className="text-xs text-stone-800 leading-5">
+                            {msg.message}
+                          </Text>
+                        </View>
+                      );
+                    })
+                  )}
+                </ScrollView>
+
+                <View className="bg-white p-3.5 rounded-2xl border border-stone-200">
+                  <Text className="text-[11px] font-bold text-stone-600 mb-1">
+                    오늘 함께 나누고 싶은 로컬 단어 (선택)
+                  </Text>
+                  <TextInput
+                    value={postcardWord}
+                    onChangeText={setPostcardWord}
+                    placeholder="예: Sobremesa, 정(情), Fika..."
+                    placeholderTextColor="#A8A29E"
+                    className="bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 text-xs font-semibold text-stone-900 mb-2.5"
+                  />
+
+                  <Text className="text-[11px] font-bold text-stone-600 mb-1">
+                    엽서 메시지
+                  </Text>
+                  <TextInput
+                    value={postcardText}
+                    onChangeText={setPostcardText}
+                    placeholder={`@${postcardBuddy.username}님에게 오늘의 일상 문화 이야기를 전해보세요...`}
+                    placeholderTextColor="#A8A29E"
+                    multiline
+                    numberOfLines={3}
+                    className="bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 text-xs text-stone-900 mb-3 min-h-[68px]"
+                  />
+
+                  <Pressable
+                    onPress={() => {
+                      if (!postcardText.trim()) return;
+                      sendPostcardMutation.mutate({
+                        buddyId: postcardBuddy.id,
+                        message: postcardText.trim(),
+                        sharedWord: postcardWord,
+                      });
+                    }}
+                    disabled={
+                      sendPostcardMutation.isPending || !postcardText.trim()
+                    }
+                    className={`py-3 rounded-xl items-center ${
+                      sendPostcardMutation.isPending || !postcardText.trim()
+                        ? "bg-stone-300"
+                        : "bg-stone-900"
+                    }`}
+                  >
+                    <Text className="text-white text-xs font-black">
+                      {sendPostcardMutation.isPending
+                        ? "전송 중..."
+                        : "📮 문화 엽서 보내기 (+10pt)"}
+                    </Text>
+                  </Pressable>
+                </View>
+              </>
+            )}
           </View>
         </View>
       </Modal>

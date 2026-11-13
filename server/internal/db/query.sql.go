@@ -630,3 +630,99 @@ func (q *Queries) ToggleBuddyConnection(ctx context.Context, userID string, budd
 	_, _ = q.IncrementUserCulturalPoints(ctx, userID, 5)
 	return true, nil
 }
+
+const updateBookmarkMastery = `-- name: UpdateBookmarkMastery :one
+WITH updated AS (
+  UPDATE bookmarks
+  SET mastery_level = GREATEST(0, COALESCE(mastery_level, 0) + $3),
+      is_reviewed = $4
+  WHERE id = $1::uuid AND user_id = $2::uuid
+  RETURNING id, user_id, post_id, saved_word, saved_sentence, contextual_meaning, mastery_level, is_reviewed, created_at
+)
+SELECT
+  u.id::text, u.user_id::text, COALESCE(u.post_id::text, ''), u.saved_word, u.saved_sentence,
+  COALESCE(u.contextual_meaning, ''), COALESCE(u.mastery_level, 0), COALESCE(u.is_reviewed, false), u.created_at,
+  COALESCE(p.image_url, ''),
+  COALESCE(p.audio_url, ''),
+  COALESCE(p.city_name, ''),
+  COALESCE(p.language_code, 'es'),
+  COALESCE(p.cultural_tip, '')
+FROM updated u
+LEFT JOIN posts p ON u.post_id = p.id
+`
+
+func (q *Queries) UpdateBookmarkMastery(ctx context.Context, bookmarkID string, userID string, delta int32, reviewed bool) (Bookmark, error) {
+	row := q.db.QueryRow(ctx, updateBookmarkMastery, bookmarkID, userID, delta, reviewed)
+	var b Bookmark
+	err := row.Scan(
+		&b.ID, &b.UserID, &b.PostID, &b.SavedWord, &b.SavedSentence,
+		&b.ContextualMeaning, &b.MasteryLevel, &b.IsReviewed, &b.CreatedAt,
+		&b.PostImageUrl, &b.PostAudioUrl, &b.PostCityName, &b.PostLanguageCode, &b.PostCulturalTip,
+	)
+	return b, err
+}
+
+const listBuddyMessages = `-- name: ListBuddyMessages :many
+SELECT
+  bm.id::text, bm.sender_id::text, bm.receiver_id::text, bm.message,
+  COALESCE(bm.shared_word, ''), bm.created_at,
+  COALESCE(u.username, 'lensi_buddy'),
+  COALESCE(u.avatar_url, '')
+FROM buddy_messages bm
+LEFT JOIN users u ON bm.sender_id = u.id
+WHERE (bm.sender_id = $1::uuid AND bm.receiver_id = $2::uuid)
+   OR (bm.sender_id = $2::uuid AND bm.receiver_id = $1::uuid)
+ORDER BY bm.created_at ASC
+`
+
+func (q *Queries) ListBuddyMessages(ctx context.Context, userID string, buddyID string) ([]BuddyMessage, error) {
+	rows, err := q.db.Query(ctx, listBuddyMessages, userID, buddyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BuddyMessage{}
+	for rows.Next() {
+		var m BuddyMessage
+		if err := rows.Scan(
+			&m.ID, &m.SenderID, &m.ReceiverID, &m.Message,
+			&m.SharedWord, &m.CreatedAt, &m.SenderUsername, &m.SenderAvatar,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, m)
+	}
+	return items, rows.Err()
+}
+
+const createBuddyMessage = `-- name: CreateBuddyMessage :one
+WITH inserted AS (
+  INSERT INTO buddy_messages (
+    sender_id, receiver_id, message, shared_word
+  ) VALUES (
+    $1::uuid, $2::uuid, $3, $4
+  )
+  RETURNING id, sender_id, receiver_id, message, shared_word, created_at
+)
+SELECT
+  i.id::text, i.sender_id::text, i.receiver_id::text, i.message,
+  COALESCE(i.shared_word, ''), i.created_at,
+  COALESCE(u.username, 'lensi_buddy'),
+  COALESCE(u.avatar_url, '')
+FROM inserted i
+LEFT JOIN users u ON i.sender_id = u.id
+`
+
+func (q *Queries) CreateBuddyMessage(ctx context.Context, senderID string, receiverID string, message string, sharedWord string) (BuddyMessage, error) {
+	row := q.db.QueryRow(ctx, createBuddyMessage, senderID, receiverID, message, sharedWord)
+	var m BuddyMessage
+	err := row.Scan(
+		&m.ID, &m.SenderID, &m.ReceiverID, &m.Message,
+		&m.SharedWord, &m.CreatedAt, &m.SenderUsername, &m.SenderAvatar,
+	)
+	return m, err
+}
+
+func (q *Queries) EnsureBuddyConnected(ctx context.Context, userID string, buddyID string) {
+	_, _ = q.db.Exec(ctx, `INSERT INTO buddy_connections (user_id, buddy_id) VALUES ($1::uuid, $2::uuid) ON CONFLICT DO NOTHING`, userID, buddyID)
+}

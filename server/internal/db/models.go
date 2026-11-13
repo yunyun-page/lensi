@@ -98,3 +98,14 @@ type FeedPostRow struct {
 	SmartMixSource    string         `json:"smart_mix_source"`
 	Polishes          []GentlePolish `json:"polishes"`
 }
+
+type BuddyMessage struct {
+	ID             string    `json:"id"`
+	SenderID       string    `json:"sender_id"`
+	ReceiverID     string    `json:"receiver_id"`
+	Message        string    `json:"message"`
+	SharedWord     string    `json:"shared_word"`
+	CreatedAt      time.Time `json:"created_at"`
+	SenderUsername string    `json:"sender_username"`
+	SenderAvatar   string    `json:"sender_avatar"`
+}

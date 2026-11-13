@@ -201,3 +201,35 @@ export interface ProfileResponse {
   life_buddies: LifeBuddy[];
   connected_buddy_ids?: string[];
 }
+
+export interface DailyPromptResponse {
+  id: string;
+  date: string;
+  anchor: DailyAnchor;
+  title: string;
+  subtitle: string;
+  prompt_question: string;
+  reward_points: number;
+  participants: number;
+  suggested_tag: string;
+  keywords_by_lang: Record<string, string>;
+}
+
+export interface BuddyMessage {
+  id: string;
+  sender_id: string;
+  receiver_id: string;
+  message: string;
+  shared_word: string;
+  created_at: string;
+  sender_username: string;
+  sender_avatar: string;
+}
+
+export interface ShadowingResult {
+  recognizedText: string;
+  accuracyScore: number;
+  matchedWords: string[];
+  feedback: string;
+  usedSpeechRecognition: boolean;
+}

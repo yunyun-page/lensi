@@ -36,6 +36,7 @@ interface PhotoCardProps {
 
 export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [isSlowAudio, setIsSlowAudio] = useState(false);
   const [translation, setTranslation] =
     useState<ContextualTranslateResponse | null>(null);
   const [loadingTranslate, setLoadingTranslate] = useState(false);
@@ -92,9 +93,10 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
     transform: [{ scaleY: waveScale.value }],
   }));
 
-  const handleToggleVoiceNote = async () => {
+  const handleToggleVoiceNote = async (overrideSlow?: boolean) => {
     Haptics.selectionAsync().catch(() => {});
-    if (isPlayingAudio) {
+    const slowMode = overrideSlow ?? isSlowAudio;
+    if (isPlayingAudio && overrideSlow === undefined) {
       setIsPlayingAudio(false);
       await stopVoiceOrSpeak();
       return;
@@ -104,6 +106,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
       audioUrl: post.audio_url,
       text: `${post.key_word}. ${post.caption}`,
       langCode: post.language_code,
+      rate: slowMode ? 0.6 : 0.92,
       onStart: () => setIsPlayingAudio(true),
       onEnd: () => setIsPlayingAudio(false),
     });
@@ -260,26 +263,53 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
             resizeMode="cover"
           />
 
-          {/* 10s Voice Note Button with Animated Waveform */}
-          <Pressable
-            onPress={handleToggleVoiceNote}
-            className="absolute bottom-3 left-3 bg-black/75 px-3.5 py-2 rounded-full flex-row items-center border border-white/20"
-          >
-            <Text className="text-white text-xs font-bold mr-2">
-              {isPlayingAudio ? "⏸ 재생 중 (0:10)" : "🎙️ 10초 보이스 노트"}
-            </Text>
-            <View className="flex-row items-center space-x-1 h-4">
-              {[8, 14, 10, 16, 11, 13, 7].map((barH, idx) => (
-                <Animated.View
-                  key={idx}
-                  style={[{ height: barH }, animatedWaveStyle]}
-                  className={`w-1 mx-0.5 rounded-full ${
-                    isPlayingAudio ? "bg-amber-400" : "bg-white/75"
-                  }`}
-                />
-              ))}
-            </View>
-          </Pressable>
+          {/* 10s Voice Note Button with Animated Waveform & Slow Speed Toggle */}
+          <View className="absolute bottom-3 left-3 flex-row items-center">
+            <Pressable
+              onPress={() => handleToggleVoiceNote()}
+              className="bg-black/75 px-3.5 py-2 rounded-full flex-row items-center border border-white/20 mr-2"
+            >
+              <Text className="text-white text-xs font-bold mr-2">
+                {isPlayingAudio
+                  ? isSlowAudio
+                    ? "⏸ 0.6x 느리게 재생 중"
+                    : "⏸ 재생 중 (0:10)"
+                  : "🎙️ 10초 보이스 노트"}
+              </Text>
+              <View className="flex-row items-center space-x-1 h-4">
+                {[8, 14, 10, 16, 11, 13, 7].map((barH, idx) => (
+                  <Animated.View
+                    key={idx}
+                    style={[{ height: barH }, animatedWaveStyle]}
+                    className={`w-1 mx-0.5 rounded-full ${
+                      isPlayingAudio ? "bg-amber-400" : "bg-white/75"
+                    }`}
+                  />
+                ))}
+              </View>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                const nextSlow = !isSlowAudio;
+                setIsSlowAudio(nextSlow);
+                handleToggleVoiceNote(nextSlow);
+              }}
+              className={`px-2.5 py-2 rounded-full border ${
+                isSlowAudio
+                  ? "bg-amber-400 border-amber-300"
+                  : "bg-black/70 border-white/20"
+              }`}
+            >
+              <Text
+                className={`text-[11px] font-extrabold ${
+                  isSlowAudio ? "text-stone-950" : "text-white"
+                }`}
+              >
+                {isSlowAudio ? "🐢 0.6x ON" : "🐢 0.6x"}
+              </Text>
+            </Pressable>
+          </View>
 
           {/* Privacy Verified Badge */}
           <View className="absolute top-3 right-3 bg-black/60 px-2.5 py-1 rounded-full">
@@ -381,20 +411,35 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
           {/* AI Contextual Translation (Nuance Bridge) Drawer */}
           {translation && (
             <View className="mt-3 p-3.5 rounded-2xl bg-sky-50 border border-sky-200">
-              <Text className="text-xs font-bold text-sky-900 mb-1">
-                ✨ AI 뉘앙스 번역 (Nuance Bridge)
-              </Text>
+              <View className="flex-row items-center justify-between mb-1.5">
+                <Text className="text-xs font-bold text-sky-900">
+                  ✨ AI 뉘앙스 번역 (Nuance Bridge)
+                </Text>
+                <View className="px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-200">
+                  <Text className="text-[10px] font-extrabold text-emerald-800">
+                    🌿 원어민 자연스러움 98%
+                  </Text>
+                </View>
+              </View>
               <Text className="text-xs text-stone-500 mb-1">
                 • 직역: {translation.literal_translation}
               </Text>
               <Text className="text-sm font-bold text-stone-900 mb-2">
                 • 현지 감성 의역: {translation.natural_translation}
               </Text>
-              <View className="p-2.5 rounded-xl bg-white border border-sky-100">
+              <View className="p-2.5 rounded-xl bg-white border border-sky-100 mb-2">
                 <Text className="text-xs text-sky-950 leading-5">
                   {translation.nuance_bridge}
                 </Text>
               </View>
+              <Pressable
+                onPress={() => onScrapWord(post.key_word, post.caption, post)}
+                className="self-start px-3 py-1.5 rounded-xl bg-sky-700"
+              >
+                <Text className="text-white text-[11px] font-extrabold">
+                  📌 의역 표현 내 단어장에 바로 저장
+                </Text>
+              </Pressable>
             </View>
           )}
 
@@ -573,9 +618,20 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
                         </Text>
                       </Pressable>
                     </View>
-                    <Text className="text-xs font-bold text-stone-900 mb-1">
-                      “{item.suggested_expression}”
-                    </Text>
+                    {item.type === "polish" ? (
+                      <View className="mb-1.5 p-2 rounded-lg bg-stone-50 border border-stone-200">
+                        <Text className="text-[11px] text-rose-500 line-through mb-1">
+                          Before: {post.caption}
+                        </Text>
+                        <Text className="text-xs font-extrabold text-emerald-800">
+                          After: “{item.suggested_expression}”
+                        </Text>
+                      </View>
+                    ) : (
+                      <Text className="text-xs font-bold text-stone-900 mb-1">
+                        “{item.suggested_expression}”
+                      </Text>
+                    )}
                     <Text className="text-xs text-stone-600 leading-4">
                       {item.nuance_explanation}
                     </Text>

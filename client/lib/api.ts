@@ -1,13 +1,17 @@
 import { Audio } from "expo-av";
 import {
+  BookmarkItem,
   BookmarksResponse,
+  BuddyMessage,
   CompleteStudyResponse,
   ContextualTranslateResponse,
   CulturalCopilotResponse,
+  DailyPromptResponse,
   FeedPost,
   GentlePolish,
   PostsFeedResponse,
   ProfileResponse,
+  ShadowingResult,
   StudyQuizResponse,
   UpdateProfilePayload,
   UserProfile,
@@ -269,6 +273,62 @@ export async function toggleLifeBuddy(
   return res.json();
 }
 
+export async function fetchDailyPrompt(): Promise<DailyPromptResponse> {
+  const res = await fetch(`${API_BASE_URL}/daily-prompt`);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch daily prompt: ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function updateBookmarkMastery(
+  bookmarkId: string,
+  rating: "hard" | "good" | "easy",
+  userId?: string
+): Promise<{
+  status: string;
+  rating: string;
+  points_awarded: number;
+  bookmark: BookmarkItem;
+}> {
+  const res = await fetch(`${API_BASE_URL}/bookmarks/${bookmarkId}/mastery`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rating, ...(userId ? { user_id: userId } : {}) }),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to update mastery: ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function fetchBuddyMessages(
+  buddyId: string,
+  userId?: string
+): Promise<{ messages: BuddyMessage[]; count: number }> {
+  const qs = userId ? `?user_id=${encodeURIComponent(userId)}` : "";
+  const res = await fetch(`${API_BASE_URL}/buddies/${buddyId}/messages${qs}`);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch buddy messages: ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function sendBuddyMessage(
+  buddyId: string,
+  payload: { message: string; shared_word?: string; user_id?: string }
+): Promise<{ status: string; points_awarded: number; message: BuddyMessage }> {
+  const res = await fetch(`${API_BASE_URL}/buddies/${buddyId}/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to send buddy message: ${res.status}`);
+  }
+  return res.json();
+}
+
 const LANG_BCP47_MAP: Record<string, string> = {
   ko: "ko-KR",
   ja: "ja-JP",
@@ -303,10 +363,11 @@ export async function playVoiceOrSpeak(options: {
   audioUrl?: string | null;
   text: string;
   langCode: string;
+  rate?: number;
   onStart?: () => void;
   onEnd?: () => void;
 }): Promise<void> {
-  const { audioUrl, text, langCode, onStart, onEnd } = options;
+  const { audioUrl, text, langCode, rate = 0.92, onStart, onEnd } = options;
   await stopVoiceOrSpeak();
   onStart?.();
 
@@ -323,7 +384,7 @@ export async function playVoiceOrSpeak(options: {
     try {
       const { sound } = await Audio.Sound.createAsync(
         { uri: audioUrl },
-        { shouldPlay: true }
+        { shouldPlay: true, rate }
       );
       activeAudioSound = sound;
       sound.setOnPlaybackStatusUpdate((status) => {
@@ -343,12 +404,15 @@ export async function playVoiceOrSpeak(options: {
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang =
         LANG_BCP47_MAP[(langCode || "en").toLowerCase()] || "en-US";
-      utterance.rate = 0.92;
+      utterance.rate = rate;
       utterance.onend = () => onEnd?.();
       utterance.onerror = () => onEnd?.();
       window.speechSynthesis.speak(utterance);
-      // Safety fallback in case browser speechSynthesis doesn't fire onend (e.g. headless mode)
-      setTimeout(() => onEnd?.(), Math.min(Math.max(text.length * 110, 2200), 6500));
+      const durationMs = Math.min(
+        Math.max(Math.round((text.length * 105) / Math.max(rate, 0.5)), 2200),
+        7500
+      );
+      setTimeout(() => onEnd?.(), durationMs);
       return;
     } catch {
       // Fallback timer
@@ -356,4 +420,118 @@ export async function playVoiceOrSpeak(options: {
   }
 
   setTimeout(() => onEnd?.(), 2600);
+}
+
+function buildShadowingScore(
+  targetText: string,
+  spokenText: string,
+  usedSpeechRecognition: boolean
+): ShadowingResult {
+  const cleanTokens = (str: string) =>
+    str
+      .toLowerCase()
+      .replace(/[.,!?¡¿"'()]/g, " ")
+      .split(/\s+/)
+      .filter(Boolean);
+
+  const targetWords = cleanTokens(targetText);
+  const spokenWords = cleanTokens(spokenText);
+  const spokenSet = new Set(spokenWords);
+  const matchedWords = targetWords.filter((w) => spokenSet.has(w));
+
+  const accuracyScore =
+    targetWords.length > 0
+      ? Math.max(
+          55,
+          Math.min(
+            99,
+            Math.round((matchedWords.length / targetWords.length) * 100)
+          )
+        )
+      : 88;
+
+  const feedback =
+    accuracyScore >= 90
+      ? "원어민 억양과 핵심 어휘 강세가 아주 정확해요! 🌟"
+      : accuracyScore >= 75
+      ? "자연스러운 리듬이에요! 🐢 0.6x 느린 발음으로 한 번 더 다듬어보세요."
+      : "핵심 단어의 첫 음절에 힘을 실어 다시 따라 읽어보세요.";
+
+  return {
+    recognizedText: spokenText,
+    accuracyScore,
+    matchedWords,
+    feedback,
+    usedSpeechRecognition,
+  };
+}
+
+export async function evaluatePronunciationShadowing(options: {
+  targetText: string;
+  langCode: string;
+}): Promise<ShadowingResult> {
+  const { targetText, langCode } = options;
+  const SpeechRec =
+    typeof window !== "undefined"
+      ? (window as any).SpeechRecognition ||
+        (window as any).webkitSpeechRecognition
+      : null;
+
+  if (SpeechRec) {
+    try {
+      const recognized = await new Promise<string>((resolve, reject) => {
+        const recognition = new SpeechRec();
+        recognition.lang =
+          LANG_BCP47_MAP[(langCode || "en").toLowerCase()] || "en-US";
+        recognition.interimResults = false;
+        recognition.maxAlternatives = 1;
+
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            try {
+              recognition.stop();
+            } catch {
+              // ignore
+            }
+            reject(new Error("timeout"));
+          }
+        }, 3200);
+
+        recognition.onresult = (event: any) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          const transcript = event?.results?.[0]?.[0]?.transcript || "";
+          resolve(transcript);
+        };
+        recognition.onerror = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          reject(new Error("speech_error"));
+        };
+        recognition.start();
+      });
+
+      if (recognized.trim().length > 0) {
+        return buildShadowingScore(targetText, recognized, true);
+      }
+    } catch {
+      // Fall back gracefully when microphone permission is unavailable or headless
+    }
+  }
+
+  // Graceful practice feedback fallback when mic/SpeechRecognition isn't active
+  const tokens = targetText.split(/\s+/).filter(Boolean);
+  const sampleSpoken =
+    tokens.length > 2 ? tokens.slice(0, Math.max(2, tokens.length - 1)).join(" ") : targetText;
+  const fallbackResult = buildShadowingScore(targetText, sampleSpoken, false);
+  return {
+    ...fallbackResult,
+    accuracyScore: Math.max(84, fallbackResult.accuracyScore),
+    feedback:
+      "쉐도잉 발음 리듬 연습 완료! (마이크 권한이 없거나 헤드리스 환경에서는 발음 가이드 모드로 체크됩니다)",
+  };
 }

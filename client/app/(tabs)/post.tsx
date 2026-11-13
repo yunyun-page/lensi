@@ -91,7 +91,12 @@ const ANCHOR_OPTIONS: { key: DailyAnchor; label: string }[] = [
 export default function PostCreateScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const params = useLocalSearchParams<{ missionWord?: string }>();
+  const params = useLocalSearchParams<{
+    missionWord?: string;
+    promptTitle?: string;
+    suggestedTag?: string;
+    suggestedAnchor?: string;
+  }>();
 
   const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
   const [customPhotoUri, setCustomPhotoUri] = useState<string | null>(null);
@@ -136,7 +141,20 @@ export default function PostCreateScreen() {
     if (params.missionWord) {
       setKeyWord(params.missionWord);
     }
-  }, [params.missionWord]);
+    if (params.suggestedAnchor) {
+      const a = params.suggestedAnchor as DailyAnchor;
+      if (["morning", "lunch", "evening", "night", "untranslatable"].includes(a)) {
+        setDailyAnchor(a);
+      }
+    }
+    if (params.suggestedTag) {
+      const tag = params.suggestedTag.startsWith("#")
+        ? params.suggestedTag
+        : `#${params.suggestedTag}`;
+      setAvailableTags((prev) => (prev.includes(tag) ? prev : [...prev, tag]));
+      setSelectedTags((prev) => (prev.includes(tag) ? prev : [...prev, tag]));
+    }
+  }, [params.missionWord, params.suggestedAnchor, params.suggestedTag]);
 
   // Compute real-time Card Power Meter (40% -> 70% -> 100% 🌟)
   const powerScore =
@@ -460,6 +478,18 @@ export default function PostCreateScreen() {
         className="flex-1"
         contentContainerStyle={{ padding: 16, paddingBottom: 42 }}
       >
+        {/* Global Daily Prompt Mission Banner (if entered from Feed challenge or Study Co-op) */}
+        {(params.promptTitle || params.missionWord) && (
+          <View className="mb-4 p-4 rounded-3xl bg-amber-50 border-2 border-amber-300">
+            <Text className="text-[11px] font-black text-amber-900 uppercase">
+              🌍 {params.promptTitle ? "오늘의 글로벌 동시 챌린지 참여 중" : "스터디 Co-op 미션 참여 중"} (+30P)
+            </Text>
+            <Text className="text-sm font-black text-stone-900 mt-1">
+              {params.promptTitle || `오늘 복습한 단어 [${params.missionWord}] 로 일상 기록하기`}
+            </Text>
+          </View>
+        )}
+
         {/* Photo Preview & Privacy Shield Section */}
         <View className="rounded-3xl overflow-hidden bg-white border border-stone-200 mb-4">
           <View className="relative h-52 bg-stone-900">
@@ -837,6 +867,39 @@ export default function PostCreateScreen() {
                     }`}
                   >
                     {tag}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {/* HiNative-style Native Feedback Request Presets */}
+          <Text className="text-xs font-extrabold text-emerald-900 mt-3 mb-2">
+            🙋 원어민 피드백 요청 태그 (HiNative 스타일)
+          </Text>
+          <View className="flex-row flex-wrap">
+            {[
+              "#자연스러운가요?",
+              "#현지슬랭추천부탁",
+              "#발음피드백환영",
+            ].map((reqTag) => {
+              const selected = selectedTags.includes(reqTag);
+              return (
+                <Pressable
+                  key={reqTag}
+                  onPress={() => toggleTag(reqTag)}
+                  className={`mr-1.5 mb-1.5 px-3 py-1.5 rounded-full border ${
+                    selected
+                      ? "bg-emerald-700 border-emerald-800"
+                      : "bg-emerald-50 border-emerald-200"
+                  }`}
+                >
+                  <Text
+                    className={`text-xs font-bold ${
+                      selected ? "text-white" : "text-emerald-800"
+                    }`}
+                  >
+                    {reqTag}
                   </Text>
                 </Pressable>
               );

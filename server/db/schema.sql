@@ -62,3 +62,12 @@ CREATE TABLE buddy_connections (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, buddy_id)
 );
+
+CREATE TABLE buddy_messages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  sender_id uuid REFERENCES users(id) ON DELETE CASCADE,
+  receiver_id uuid REFERENCES users(id) ON DELETE CASCADE,
+  message text NOT NULL,
+  shared_word varchar(100) NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
