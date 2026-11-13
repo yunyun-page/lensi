@@ -389,7 +389,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({ post, onScrapWord }) => {
                     post
                   )
                 }
-                className="mr-1.5 mb-1 px-0.5 py-0.5 border-b border-dashed border-[#D6D2C8] active:bg-[#EFECE4] rounded"
+                className="max-w-full shrink mr-1.5 mb-1 px-0.5 py-0.5 border-b border-dashed border-[#D6D2C8] active:bg-[#EFECE4] rounded"
               >
                 <Text className="text-[16px] font-medium text-[#161514] leading-7">
                   {word}
