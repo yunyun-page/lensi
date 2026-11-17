@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS public.posts (
 CREATE OR REPLACE FUNCTION public.compute_post_golden_card()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = public
 AS $$
 BEGIN
   IF NEW.cultural_tip IS NOT NULL AND btrim(NEW.cultural_tip) <> '' THEN
@@ -112,6 +113,51 @@ CREATE TABLE IF NOT EXISTS public.buddy_messages (
   shared_word varchar(100) DEFAULT '',
   created_at timestamptz DEFAULT now()
 );
+
+ALTER TABLE public.buddy_connections ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.buddy_messages ENABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF to_regprocedure('auth.uid()') IS NOT NULL THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'buddy_connections' AND policyname = 'buddy_connections_select_own'
+    ) THEN
+      CREATE POLICY "buddy_connections_select_own"
+        ON public.buddy_connections FOR SELECT
+        USING (auth.uid() = user_id);
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'buddy_connections' AND policyname = 'buddy_connections_insert_own'
+    ) THEN
+      CREATE POLICY "buddy_connections_insert_own"
+        ON public.buddy_connections FOR INSERT
+        WITH CHECK (auth.uid() = user_id);
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'buddy_connections' AND policyname = 'buddy_connections_delete_own'
+    ) THEN
+      CREATE POLICY "buddy_connections_delete_own"
+        ON public.buddy_connections FOR DELETE
+        USING (auth.uid() = user_id);
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'buddy_messages' AND policyname = 'buddy_messages_select_own'
+    ) THEN
+      CREATE POLICY "buddy_messages_select_own"
+        ON public.buddy_messages FOR SELECT
+        USING (auth.uid() = sender_id OR auth.uid() = receiver_id);
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'buddy_messages' AND policyname = 'buddy_messages_insert_own'
+    ) THEN
+      CREATE POLICY "buddy_messages_insert_own"
+        ON public.buddy_messages FOR INSERT
+        WITH CHECK (auth.uid() = sender_id);
+    END IF;
+  END IF;
+END
+$$;
 
 CREATE INDEX IF NOT EXISTS idx_posts_lang_region ON public.posts(language_code, region_code);
 CREATE INDEX IF NOT EXISTS idx_posts_golden_thanks ON public.posts(is_golden_card, thanks_stamp_count DESC, created_at DESC);

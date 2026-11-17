@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS public.posts (
 CREATE OR REPLACE FUNCTION public.compute_post_golden_card()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = public
 AS $$
 BEGIN
   IF NEW.cultural_tip IS NOT NULL AND btrim(NEW.cultural_tip) <> '' THEN
