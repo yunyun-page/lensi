@@ -243,12 +243,6 @@ export default function TodayCurationScreen() {
           avatar: res.matched_avatar || vars.card.author_avatar,
           cardImage: vars.card.image_url,
         });
-      } else {
-        showToast(
-          vars.action === "like"
-            ? `공감 완료! 태그 취향 +1.0점 · 활동 포인트 +${res.points_added} pt`
-            : `다음 카드로 이동 · 활동 포인트 +${res.points_added} pt`
-        );
       }
     },
   });
@@ -446,7 +440,6 @@ export default function TodayCurationScreen() {
   });
 
   const isPro = profile?.plan === "pro";
-  const activityPoints = profile?.activity_points ?? 245;
   const dailyLimit = profile?.preferences?.daily_limit ?? 10;
 
   return (
@@ -506,16 +499,6 @@ export default function TodayCurationScreen() {
           </View>
 
           <View className="flex-row items-center gap-2 flex-wrap">
-            <Pressable
-              onPress={() => router.push("/(tabs)/profile")}
-              className="min-h-[44px] px-3 rounded-xl bg-[#FFF6EC] border border-[#F2D5B3] flex-row items-center justify-center"
-            >
-              <Feather name="zap" size={13} color="#C25E00" />
-              <Text className="text-xs font-extrabold text-[#C25E00] ml-1">
-                {activityPoints}/300 pt
-              </Text>
-            </Pressable>
-
             <View className="flex-row bg-[#F6F4EF] p-1 rounded-xl border border-[#E6E3DC]">
               {INTERACTION_MODES.map((m) => {
                 const active = interactionMode === m.key;
@@ -674,16 +657,9 @@ export default function TodayCurationScreen() {
                           <Feather name="camera" size={18} color="#F5C26B" />
                         </View>
                         <View className="ml-3 flex-1">
-                          <View className="flex-row items-center gap-1.5">
-                            <Text className="text-[15px] font-bold text-[#161514]">
-                              {profile?.nickname || "지훈 · 성수"}님을 위한 오늘의 시작
-                            </Text>
-                            <View className="px-2 py-0.5 rounded-full bg-[#FFF6EC] border border-[#F2D5B3]">
-                              <Text className="text-xs font-extrabold text-[#C25E00]">
-                                +10 pt
-                              </Text>
-                            </View>
-                          </View>
+                          <Text className="text-[15px] font-bold text-[#161514]">
+                            {profile?.nickname || "지훈 · 성수"}님을 위한 오늘의 시작
+                          </Text>
                           <Text className="text-xs text-[#6E6A63] mt-0.5">
                             설문 없이 바로 첫 휘발성 피드 남기기 (건너뛰기 가능)
                           </Text>
@@ -700,9 +676,9 @@ export default function TodayCurationScreen() {
                         resizeMode="cover"
                       />
                       <View className="absolute top-3.5 left-3.5 bg-[#161514]/85 px-3 py-1.5 rounded-full border border-[#F5C26B]/40 flex-row items-center">
-                        <Feather name="zap" size={12} color="#F5C26B" />
+                        <Feather name="clock" size={12} color="#F5C26B" />
                         <Text className="text-xs font-extrabold text-[#F5C26B] ml-1.5">
-                          첫 업로드 +10 pt · 24h 자동 삭제
+                          24h 자동 삭제 · 휘발성 일상
                         </Text>
                       </View>
 
@@ -737,8 +713,8 @@ export default function TodayCurationScreen() {
                           </Text>
                         </View>
                         <View className="mr-2 mb-1 px-3 py-1 rounded-full bg-[#FAF8F4] border border-[#E6E3DC]">
-                          <Text className="text-xs font-bold text-[#C25E00]">
-                            300 pt 달성 시 Pro 무료
+                          <Text className="text-xs font-bold text-[#155E4B]">
+                            만료 후 내 보관함 자동 보관
                           </Text>
                         </View>
                       </View>
@@ -749,7 +725,7 @@ export default function TodayCurationScreen() {
                       >
                         <Feather name="camera" size={16} color="#F5C26B" />
                         <Text className="text-white text-[14px] font-extrabold ml-2">
-                          지금 내 일상 사진 올리기 (+10 pt)
+                          지금 내 일상 사진 올리기
                         </Text>
                       </Pressable>
                     </View>
@@ -879,8 +855,7 @@ export default function TodayCurationScreen() {
                             )}
                           </View>
                           <Text className="text-xs text-[#6E6A63] mt-0.5">
-                            연속 {currentItem.card.author_streak_days}일 · 활성 지수{" "}
-                            {currentItem.card.author_activity_points} pt
+                            연속 {currentItem.card.author_streak_days}일 기록 중
                           </Text>
                         </View>
                       </View>
@@ -992,7 +967,7 @@ export default function TodayCurationScreen() {
                           value={commentText}
                           onChangeText={setCommentText}
                           onKeyPress={handleCommentKeyPress}
-                          placeholder="짧은 한 줄 공감 남기기 (LIKE 시 +8 pt 보너스)"
+                          placeholder="짧은 한 줄 공감 남기기"
                           placeholderTextColor="#8C877E"
                           className="flex-1 text-[14px] text-[#161514] ml-2 py-2"
                         />
@@ -1034,10 +1009,10 @@ export default function TodayCurationScreen() {
                     />
                     <Text className="text-[15px] font-extrabold text-white ml-2">
                       {currentItem.kind === "upload_prompt"
-                        ? "올리러 가기 (+10 pt)"
+                        ? "올리러 가기"
                         : currentItem.kind === "sponsored"
                         ? "스폰서 관심 보기"
-                        : `LIKE 공감 (+${commentText.trim() ? 8 : 5} pt)`}
+                        : "LIKE 공감"}
                     </Text>
                   </Pressable>
                 </View>
@@ -1082,7 +1057,7 @@ export default function TodayCurationScreen() {
                 >
                   <Feather name="plus" size={16} color="#161514" />
                   <Text className="text-[#161514] text-[14px] font-bold ml-2">
-                    새 일상 사진 올리고 +10 pt 받기
+                    새 일상 사진 올리기
                   </Text>
                 </Pressable>
               </View>

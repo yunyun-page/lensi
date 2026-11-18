@@ -251,8 +251,8 @@ export default function UploadCardScreen() {
 
       setResultBanner(
         res.auto_promoted_pro
-          ? `카드 발행 완료(${res.ttl_hours}시간 후 자동 삭제) + 활동 포인트 300 pt 달성으로 Pro 무료 해금!`
-          : `카드 발행 완료(${res.ttl_hours}시간 후 자동 삭제)! 활동 포인트 +${res.points_added} pt 적립 & 태그 선호 +3점 반영`
+          ? `카드 발행 완료(${res.ttl_hours}시간 후 타인 피드에서 자동 삭제됩니다 · Pro 혜택 해금됨).`
+          : `카드 발행 완료(${res.ttl_hours}시간 후 타인 피드에서 자동 삭제됩니다).`
       );
     },
   });
@@ -296,13 +296,7 @@ export default function UploadCardScreen() {
               + 휘발성 일상 올리기
             </Text>
             <Text className="text-xs font-semibold text-[#6E6A63] mt-0.5">
-              이미지 필수 · N시간 후 자동 삭제 · 업로드 시 +10 pt 적립
-            </Text>
-          </View>
-          <View className="px-3 py-1.5 rounded-full bg-[#FFF6EC] border border-[#F2D5B3] flex-row items-center">
-            <Feather name="zap" size={12} color="#C25E00" />
-            <Text className="text-xs font-extrabold text-[#C25E00] ml-1">
-              {profile?.activity_points ?? 245} pt
+              이미지 필수 · N시간 후 자동 삭제
             </Text>
           </View>
         </View>
@@ -649,8 +643,8 @@ export default function UploadCardScreen() {
             )}
             <Text className="text-white text-[16px] font-extrabold ml-2">
               {publishMutation.isPending
-                ? "카드 발행 & 포인트 적립 중..."
-                : `${ttlHours}시간 휘발성 카드 발행하기 (+10 pt)`}
+                ? "카드 발행 중..."
+                : `${ttlHours}시간 휘발성 카드 발행하기`}
             </Text>
           </Pressable>
         </View>

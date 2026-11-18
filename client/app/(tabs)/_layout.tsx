@@ -54,9 +54,7 @@ function FloatingTabBar({ state, navigation }: CustomTabBarProps) {
         {VISIBLE_TABS.map((tab) => {
           const focused = activeRouteName === tab.name;
           const badgeText =
-            tab.name === "post"
-              ? "+10"
-              : tab.name === "profile" && matches.length > 0
+            tab.name === "profile" && matches.length > 0
               ? String(matches.length)
               : null;
 
