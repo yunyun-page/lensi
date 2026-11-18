@@ -63,46 +63,41 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: "라이프 피드",
+          title: "오늘",
           tabBarIcon: ({ focused }) => (
-            <TabIcon name="home" focused={focused} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="explore"
-        options={{
-          title: "문화 탐색",
-          tabBarIcon: ({ focused }) => (
-            <TabIcon name="compass" focused={focused} />
+            <TabIcon name="layers" focused={focused} />
           ),
         }}
       />
       <Tabs.Screen
         name="post"
         options={{
-          title: "일상 기록",
+          title: "+ 올리기",
           tabBarIcon: ({ focused }) => (
             <TabIcon name="plus" focused={focused} isPrimaryAction />
           ),
         }}
       />
       <Tabs.Screen
-        name="study"
+        name="profile"
         options={{
-          title: "스터디",
+          title: "연결 · 내 기록",
           tabBarIcon: ({ focused }) => (
-            <TabIcon name="book-open" focused={focused} />
+            <TabIcon name="message-circle" focused={focused} />
           ),
         }}
       />
+      {/* Legacy tabs hidden to enforce the PRD 3-tab navigation structure */}
       <Tabs.Screen
-        name="profile"
+        name="explore"
         options={{
-          title: "프로필",
-          tabBarIcon: ({ focused }) => (
-            <TabIcon name="user" focused={focused} />
-          ),
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="study"
+        options={{
+          href: null,
         }}
       />
     </Tabs>

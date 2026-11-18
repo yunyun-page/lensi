@@ -4,399 +4,283 @@ import {
   Text,
   ScrollView,
   Pressable,
+  Image,
   ActivityIndicator,
   Modal,
   TextInput,
   Animated,
   PanResponder,
+  Platform,
+  NativeSyntheticEvent,
+  TextInputKeyPressEventData,
 } from "react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { Feather } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import {
-  createBookmarkScrap,
-  fetchBookmarks,
-  fetchDailyPrompt,
-  fetchPostsFeed,
-  fetchUserProfile,
-  sendThanksStamp,
-} from "../../lib/api";
-import { FeedPost } from "../../lib/types";
-import { PhotoCard } from "../../components/PhotoCard";
+  CurationCard,
+  DEMO_USERS,
+  EmojiKey,
+  InteractionMode,
+  PARENT_TAG_GROUPS,
+  fetchDailyCurationCards,
+  fetchMvpProfile,
+  reactToCardEmoji,
+  recordCardSwipeAction,
+  reportAndBlockCard,
+  resetDemoSwipes,
+  setActiveUserId,
+  shouldShowAd,
+  updateMvpProfile,
+  useActiveUserId,
+} from "../../lib/lensiMvpApi";
 
-type FeatherIconName = React.ComponentProps<typeof Feather>["name"];
-type InteractionMode = "swipe" | "click";
-type CardAction = "like" | "pass" | "scrap";
-
-interface DecisionRecord {
-  post: FeedPost;
-  action: CardAction;
-}
-
-const LIFE_RHYTHM_BANNERS: {
-  key: string;
-  shortLabel: string;
-  title: string;
-  subtitle: string;
-  icon: FeatherIconName;
+const INTERACTION_MODES: {
+  key: InteractionMode;
+  label: string;
+  icon: React.ComponentProps<typeof Feather>["name"];
 }[] = [
-  {
-    key: "all",
-    shortLabel: "전체 시간대",
-    title: "지구촌 지금 이 순간",
-    subtitle: "8:2 스마트 믹스로 만나는 실시간 라이프 & 문화",
-    icon: "globe",
-  },
-  {
-    key: "morning",
-    shortLabel: "아침 루틴",
-    title: "아침 루틴 (Morning Rhythm)",
-    subtitle: "도쿄의 산책길부터 스톡홀름의 모닝 피카까지",
-    icon: "sunrise",
-  },
-  {
-    key: "lunch",
-    shortLabel: "오늘의 식탁",
-    title: "오늘의 식탁 (Table & Sobremesa)",
-    subtitle: "식탁 위에서 피어나는 현지의 대화와 식문화",
-    icon: "coffee",
-  },
-  {
-    key: "evening",
-    shortLabel: "창문 밖",
-    title: "창문 밖 & 퇴근길 (Window & Street)",
-    subtitle: "노을빛 거리와 퇴근길 포장마차의 따뜻한 온기",
-    icon: "sunset",
-  },
-  {
-    key: "night",
-    shortLabel: "밤의 기록",
-    title: "밤의 기록 (Night Reflection)",
-    subtitle: "하루의 끝에서 마음을 다정하게 안아주는 표현들",
-    icon: "moon",
-  },
+  { key: "both", label: "둘 다", icon: "sliders" },
+  { key: "swipe", label: "스와이프", icon: "move" },
+  { key: "button", label: "버튼", icon: "mouse-pointer" },
 ];
 
-const REGION_FILTER_CHIPS = [
-  { id: "target-lang", label: "내 학습 언어 (ES)", region: "all", language: "es" },
-  { id: "all", label: "지구 전체", region: "all", language: "all" },
-  { id: "east-asia", label: "동아시아", region: "east-asia", language: "all" },
-  {
-    id: "latin-america",
-    label: "라틴아메리카",
-    region: "latin-america",
-    language: "all",
-  },
-  { id: "nordic", label: "북유럽", region: "nordic", language: "all" },
-  {
-    id: "mediterranean",
-    label: "지중해",
-    region: "mediterranean",
-    language: "all",
-  },
+const EMOJI_OPTIONS: { key: EmojiKey; emoji: string; label: string }[] = [
+  { key: "heart", emoji: "❤️", label: "공감" },
+  { key: "fire", emoji: "🔥", label: "열정" },
+  { key: "sparkle", emoji: "✨", label: "감성" },
+  { key: "clap", emoji: "👏", label: "응원" },
 ];
 
-export default function LifeFeedScreen() {
+export default function TodayCurationScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const activeUserId = useActiveUserId();
 
-  const [interactionMode, setInteractionMode] =
-    useState<InteractionMode>("swipe");
-  const [selectedAnchor, setSelectedAnchor] = useState<string>("all");
-  const [selectedChipId, setSelectedChipId] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [showFilterDrawer, setShowFilterDrawer] = useState<boolean>(false);
-
-  const [decisionHistory, setDecisionHistory] = useState<DecisionRecord[]>([]);
-  const [affinityBoosts, setAffinityBoosts] = useState<Record<string, number>>(
-    {}
+  const [selectedGroup, setSelectedGroup] = useState<string>("전체");
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(true);
+  const [loginModalVisible, setLoginModalVisible] = useState<boolean>(false);
+  const [reportModalCard, setReportModalCard] = useState<CurationCard | null>(
+    null
   );
-  const [activeStamp, setActiveStamp] = useState<CardAction | null>(null);
-
-  const [scrapModalVisible, setScrapModalVisible] = useState(false);
-  const [scrapTarget, setScrapTarget] = useState<{
-    word: string;
-    sentence: string;
-    post: FeedPost;
+  const [matchModalData, setMatchModalData] = useState<{
+    nickname: string;
+    avatar: string;
+    cardImage: string;
   } | null>(null);
-  const [customMeaning, setCustomMeaning] = useState("");
+
+  const [commentText, setCommentText] = useState<string>("");
+  const [activeStamp, setActiveStamp] = useState<"like" | "pass" | null>(null);
+  const [sessionSwipes, setSessionSwipes] = useState<number>(0);
+  const [localReactions, setLocalReactions] = useState<
+    Record<string, Record<EmojiKey, number>>
+  >({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const { data: profileData } = useQuery({
-    queryKey: ["userProfile"],
-    queryFn: fetchUserProfile,
-  });
-
-  const { data: bookmarksData } = useQuery({
-    queryKey: ["bookmarks"],
-    queryFn: () => fetchBookmarks(),
-  });
-
-  const { data: dailyPrompt } = useQuery({
-    queryKey: ["dailyPrompt"],
-    queryFn: fetchDailyPrompt,
-  });
-
-  const targetLanguage = (
-    profileData?.user?.target_language || "es"
-  ).toLowerCase();
-  const preferredRegions = profileData?.user?.preferred_regions || [];
-  const streakCount = profileData?.user?.streak_count ?? 7;
-  const bookmarksCount = bookmarksData?.count ?? 4;
-
-  const filterChips = REGION_FILTER_CHIPS.map((chip) =>
-    chip.id === "target-lang"
-      ? {
-          ...chip,
-          label: `내 학습 언어 (${targetLanguage.toUpperCase()})`,
-          language: targetLanguage,
-        }
-      : chip
-  );
-
-  const activeChip =
-    filterChips.find((c) => c.id === selectedChipId) || filterChips[1];
-
-  const { data, isLoading, refetch } = useQuery({
-    queryKey: [
-      "postsFeed",
-      activeChip.language,
-      activeChip.region,
-      selectedAnchor,
-    ],
-    queryFn: () =>
-      fetchPostsFeed({
-        language: activeChip.language,
-        region: activeChip.region,
-        anchor: selectedAnchor,
-        mode: "smart_mix",
-      }),
-  });
-
-  const scrapMutation = useMutation({
-    mutationFn: createBookmarkScrap,
-    onSuccess: (res) => {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-        () => {}
-      );
-      setScrapModalVisible(false);
-      showToast(res.message);
-      queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
-      queryClient.invalidateQueries({ queryKey: ["studyQuiz"] });
-      queryClient.invalidateQueries({ queryKey: ["userProfile"] });
-    },
-  });
+  const [proPromotionBanner, setProPromotionBanner] = useState<boolean>(false);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = setTimeout(() => setToastMessage(null), 3200);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMessage(null), 3400);
   };
 
   useEffect(() => {
     return () => {
-      if (toastTimerRef.current) {
-        clearTimeout(toastTimerRef.current);
-      }
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
 
-  const filteredPosts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return (data?.posts || []).filter((post) => {
-      if (!q) return true;
-      return (
-        post.key_word.toLowerCase().includes(q) ||
-        post.caption.toLowerCase().includes(q) ||
-        post.city_name.toLowerCase().includes(q) ||
-        (post.cultural_tip || "").toLowerCase().includes(q) ||
-        post.culture_tags.some((t) => t.toLowerCase().includes(q))
-      );
-    });
-  }, [data?.posts, searchQuery]);
+  // IME-safe enter guard for 1-line reaction comment
+  const commentInputRef = useRef<TextInput>(null);
+  const lastCompositionEndRef = useRef<number>(0);
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const node = commentInputRef.current as unknown as HTMLElement | null;
+    if (!node || typeof node.addEventListener !== "function") return;
+    const onCompositionEnd = () => {
+      lastCompositionEndRef.current = Date.now();
+    };
+    node.addEventListener("compositionend", onCompositionEnd);
+    return () => node.removeEventListener("compositionend", onCompositionEnd);
+  }, []);
 
-  const remainingCards = useMemo(() => {
-    const swipedIds = new Set(decisionHistory.map((d) => d.post.id));
+  const { data: profile } = useQuery({
+    queryKey: ["mvpProfile", activeUserId],
+    queryFn: () => fetchMvpProfile(activeUserId),
+  });
 
-    return filteredPosts
-      .filter((post) => !swipedIds.has(post.id))
-      .map((post) => {
-        let score = 82;
-        const reasonParts: string[] = [];
+  const {
+    data: cards = [],
+    isLoading,
+    refetch,
+  } = useQuery({
+    queryKey: ["dailyCuration", activeUserId, selectedGroup],
+    queryFn: () => fetchDailyCurationCards(activeUserId, selectedGroup),
+  });
 
-        if (post.language_code.toLowerCase() === targetLanguage) {
-          score += 9;
-          reasonParts.push(
-            `내 학습 언어(${post.language_code.toUpperCase()}) 일치`
-          );
-        }
+  const interactionMode: InteractionMode =
+    profile?.preferences?.interaction_mode || "both";
+  const swipeEnabled =
+    interactionMode === "both" || interactionMode === "swipe";
+  const buttonEnabled =
+    interactionMode === "both" || interactionMode === "button";
 
-        if (preferredRegions.includes(post.region_code)) {
-          score += 5;
-          reasonParts.push("선호 권역 라이프스타일");
-        }
+  const interactionModeMutation = useMutation({
+    mutationFn: async (nextMode: InteractionMode) => {
+      if (!profile) throw new Error("프로필 로딩 중");
+      return updateMvpProfile(activeUserId, {
+        preferences: {
+          ...profile.preferences,
+          interaction_mode: nextMode,
+        },
+      });
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["mvpProfile", activeUserId], updated);
+      Haptics.selectionAsync().catch(() => {});
+    },
+  });
 
-        if (post.is_golden_card) {
-          score += 4;
-          reasonParts.push("문화 노트 골든카드");
-        }
-
-        const langBoost = affinityBoosts[`lang:${post.language_code}`] || 0;
-        const regionBoost = affinityBoosts[`region:${post.region_code}`] || 0;
-        score += langBoost + regionBoost;
-
-        if (langBoost > 0 || regionBoost > 0) {
-          reasonParts.push("최근 공명 취향 반영");
-        }
-
-        const clampedScore = Math.max(80, Math.min(99, score));
-        const sourceLabel =
-          post.smart_mix_source === "global_golden_20"
-            ? "글로벌 20% 골든픽"
-            : "맞춤 80% 타겟";
-
-        const reason =
-          reasonParts.length > 0
-            ? `${reasonParts.join(" · ")} 기반 추천`
-            : "8:2 스마트 믹스 실시간 추천";
-
-        return {
-          post,
-          matchBadge: {
-            score: clampedScore,
-            reason,
-            sourceLabel,
+  const toggleFeedAdsMutation = useMutation({
+    mutationFn: async () => {
+      if (!profile) throw new Error("프로필 로딩 중");
+      return updateMvpProfile(activeUserId, {
+        preferences: {
+          ...profile.preferences,
+          ads: {
+            ...profile.preferences.ads,
+            feed_enabled: false,
           },
-        };
-      })
-      .sort((a, b) => b.matchBadge.score - a.matchBadge.score);
-  }, [
-    filteredPosts,
-    decisionHistory,
-    targetLanguage,
-    preferredRegions,
-    affinityBoosts,
-  ]);
+        },
+      });
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["mvpProfile", activeUserId], updated);
+      showToast("피드 광고가 OFF 되었습니다. 설정에서 언제든 다시 켤 수 있어요.");
+    },
+  });
 
-  const currentCard = remainingCards[0] || null;
-  const nextCard = remainingCards[1] || null;
+  const swipeMutation = useMutation({
+    mutationFn: ({
+      card,
+      action,
+      comment,
+    }: {
+      card: CurationCard;
+      action: "like" | "pass";
+      comment?: string;
+    }) => recordCardSwipeAction(activeUserId, card.id, action, comment),
+    onSuccess: (res, vars) => {
+      setSessionSwipes((n) => n + 1);
+      setCommentText("");
+      queryClient.invalidateQueries({ queryKey: ["mvpProfile", activeUserId] });
+      queryClient.invalidateQueries({
+        queryKey: ["dailyCuration", activeUserId],
+      });
+      queryClient.invalidateQueries({ queryKey: ["myArchive", activeUserId] });
+      queryClient.invalidateQueries({ queryKey: ["userMatches", activeUserId] });
 
-  // Pan & animation state for Tinder swipe / click fling
-  const pan = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
-  const isAnimatingRef = useRef(false);
-  const interactionModeRef = useRef<InteractionMode>(interactionMode);
-  interactionModeRef.current = interactionMode;
+      if (res.auto_promoted_pro) {
+        setProPromotionBanner(true);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+          () => {}
+        );
+        showToast(
+          "활동 포인트 300 pt 달성! Pro 30일 무료 구독 및 광고 100% 면제 해금!"
+        );
+      } else if (res.matched) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+          () => {}
+        );
+        setMatchModalData({
+          nickname: res.matched_nickname || vars.card.author_nickname,
+          avatar: res.matched_avatar || vars.card.author_avatar,
+          cardImage: vars.card.image_url,
+        });
+      } else {
+        showToast(
+          vars.action === "like"
+            ? `공감 완료! 태그 취향 +1.0점 · 활동 포인트 +${res.points_added} pt`
+            : `다음 카드로 이동 · 활동 포인트 +${res.points_added} pt`
+        );
+      }
+    },
+  });
 
-  const commitCardAction = (action: CardAction, post: FeedPost) => {
-    const langKey = `lang:${post.language_code}`;
-    const regionKey = `region:${post.region_code}`;
-
-    if (action === "like") {
-      sendThanksStamp(post.id).catch(() => {});
-      setAffinityBoosts((prev) => ({
-        ...prev,
-        [langKey]: (prev[langKey] || 0) + 8,
-        [regionKey]: (prev[regionKey] || 0) + 8,
-      }));
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-      showToast("문화 공명 완료! 비슷한 결의 카드를 우선 추천합니다.");
-    } else if (action === "scrap") {
-      createBookmarkScrap({
-        post_id: post.id,
-        saved_word: post.key_word,
-        saved_sentence: post.caption,
-        contextual_meaning:
-          post.cultural_tip ||
-          `${post.city_name} 현지 일상에서 자주 쓰이는 핵심 표현`,
-      })
-        .then(() => {
-          queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
-          queryClient.invalidateQueries({ queryKey: ["studyQuiz"] });
-          queryClient.invalidateQueries({ queryKey: ["userProfile"] });
-        })
-        .catch(() => {});
-      setAffinityBoosts((prev) => ({
-        ...prev,
-        [langKey]: (prev[langKey] || 0) + 10,
-        [regionKey]: (prev[regionKey] || 0) + 10,
-      }));
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+  const reportMutation = useMutation({
+    mutationFn: ({
+      card,
+      reason,
+    }: {
+      card: CurationCard;
+      reason: string;
+    }) => reportAndBlockCard(activeUserId, card.id, card.user_id, reason),
+    onSuccess: () => {
+      setReportModalCard(null);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(
         () => {}
       );
-      showToast(`'${post.key_word}' 단어장에 즉시 스크랩했습니다!`);
-    } else {
-      setAffinityBoosts((prev) => ({
-        ...prev,
-        [langKey]: (prev[langKey] || 0) - 4,
-        [regionKey]: (prev[regionKey] || 0) - 4,
-      }));
-      Haptics.selectionAsync().catch(() => {});
+      showToast("해당 카드와 작성자를 신고·차단하고 피드에서 제외했습니다.");
+      queryClient.invalidateQueries({
+        queryKey: ["dailyCuration", activeUserId],
+      });
+    },
+  });
+
+  const currentCard = cards[0] || null;
+  const nextCard = cards[1] || null;
+
+  const pan = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
+  const isAnimatingRef = useRef(false);
+  const swipeEnabledRef = useRef(swipeEnabled);
+  swipeEnabledRef.current = swipeEnabled;
+
+  const triggerSwipe = (action: "like" | "pass") => {
+    if (!currentCard || isAnimatingRef.current || swipeMutation.isPending) {
+      return;
     }
-
-    setDecisionHistory((prev) => [...prev, { post, action }]);
-  };
-
-  const triggerCardAction = (action: CardAction) => {
-    if (!currentCard || isAnimatingRef.current) return;
     isAnimatingRef.current = true;
-    const targetPost = currentCard.post;
-
+    const cardSnapshot = currentCard;
+    const commentSnapshot = commentText.trim();
     setActiveStamp(action);
 
-    const toValue =
-      action === "like"
-        ? { x: 380, y: 20 }
-        : action === "pass"
-        ? { x: -380, y: 20 }
-        : { x: 0, y: -320 };
-
     Animated.timing(pan, {
-      toValue,
+      toValue: { x: action === "like" ? 380 : -380, y: 18 },
       duration: 210,
       useNativeDriver: false,
     }).start(() => {
-      commitCardAction(action, targetPost);
       pan.setValue({ x: 0, y: 0 });
       setActiveStamp(null);
       isAnimatingRef.current = false;
+      swipeMutation.mutate({
+        card: cardSnapshot,
+        action,
+        comment: commentSnapshot || undefined,
+      });
     });
   };
 
-  const triggerCardActionRef = useRef(triggerCardAction);
-  triggerCardActionRef.current = triggerCardAction;
+  const triggerSwipeRef = useRef(triggerSwipe);
+  triggerSwipeRef.current = triggerSwipe;
 
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (_, gestureState) => {
-        if (interactionModeRef.current !== "swipe" || isAnimatingRef.current) {
-          return false;
-        }
-        const horizontalSwipe =
-          Math.abs(gestureState.dx) > 12 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy);
-        const upwardSwipe =
-          gestureState.dy < -16 &&
-          Math.abs(gestureState.dy) > Math.abs(gestureState.dx);
-        return horizontalSwipe || upwardSwipe;
+      onMoveShouldSetPanResponder: (_, gs) => {
+        if (!swipeEnabledRef.current || isAnimatingRef.current) return false;
+        return Math.abs(gs.dx) > 14 && Math.abs(gs.dx) > Math.abs(gs.dy);
       },
-      onPanResponderMove: (_, gestureState) => {
-        pan.setValue({ x: gestureState.dx, y: gestureState.dy });
+      onPanResponderMove: (_, gs) => {
+        pan.setValue({ x: gs.dx, y: gs.dy * 0.35 });
       },
-      onPanResponderRelease: (_, gestureState) => {
-        if (gestureState.dx > 95) {
-          triggerCardActionRef.current("like");
-        } else if (gestureState.dx < -95) {
-          triggerCardActionRef.current("pass");
-        } else if (
-          gestureState.dy < -85 &&
-          Math.abs(gestureState.dy) > Math.abs(gestureState.dx)
-        ) {
-          triggerCardActionRef.current("scrap");
+      onPanResponderRelease: (_, gs) => {
+        if (gs.dx > 95) {
+          triggerSwipeRef.current("like");
+        } else if (gs.dx < -95) {
+          triggerSwipeRef.current("pass");
         } else {
           Animated.spring(pan, {
             toValue: { x: 0, y: 0 },
@@ -415,58 +299,43 @@ export default function LifeFeedScreen() {
     })
   ).current;
 
-  const handleRewind = () => {
-    if (decisionHistory.length === 0 || isAnimatingRef.current) return;
-    const last = decisionHistory[decisionHistory.length - 1];
-    const delta =
-      last.action === "like" ? 8 : last.action === "scrap" ? 10 : -4;
-    const langKey = `lang:${last.post.language_code}`;
-    const regionKey = `region:${last.post.region_code}`;
-
-    setAffinityBoosts((prev) => ({
-      ...prev,
-      [langKey]: (prev[langKey] || 0) - delta,
-      [regionKey]: (prev[regionKey] || 0) - delta,
-    }));
-    setDecisionHistory((prev) => prev.slice(0, -1));
-    pan.setValue({ x: 0, y: 0 });
+  const handleEmojiReact = async (card: CurationCard, emoji: EmojiKey) => {
     Haptics.selectionAsync().catch(() => {});
-    showToast("이전 카드를 덱으로 되돌렸습니다.");
+    const current = localReactions[card.id] || card.reactions_json;
+    const optimistic = {
+      ...current,
+      [emoji]: (current[emoji] || 0) + 1,
+    };
+    setLocalReactions((prev) => ({ ...prev, [card.id]: optimistic }));
+    try {
+      const updated = await reactToCardEmoji(card.id, emoji);
+      setLocalReactions((prev) => ({ ...prev, [card.id]: updated }));
+    } catch {
+      // Keep optimistic count
+    }
   };
 
-  const handleResetDeck = () => {
-    setDecisionHistory([]);
-    pan.setValue({ x: 0, y: 0 });
-    Haptics.selectionAsync().catch(() => {});
-  };
-
-  const handleOpenScrapSheet = (
-    word: string,
-    sentence: string,
-    post: FeedPost
+  const handleCommentKeyPress = (
+    e: NativeSyntheticEvent<TextInputKeyPressEventData>
   ) => {
-    Haptics.selectionAsync().catch(() => {});
-    setScrapTarget({ word, sentence, post });
-    setCustomMeaning(
-      post.cultural_tip ||
-        `${post.city_name} 현지 일상에서 자주 쓰이는 핵심 표현`
-    );
-    setScrapModalVisible(true);
-  };
-
-  const handleConfirmScrap = () => {
-    if (!scrapTarget) return;
-    scrapMutation.mutate({
-      post_id: scrapTarget.post.id,
-      saved_word: scrapTarget.word,
-      saved_sentence: scrapTarget.sentence,
-      contextual_meaning: customMeaning,
-    });
+    const native = e.nativeEvent as TextInputKeyPressEventData & {
+      isComposing?: boolean;
+      keyCode?: number;
+    };
+    if (native.key !== "Enter") return;
+    if (
+      native.isComposing ||
+      native.keyCode === 229 ||
+      Date.now() - lastCompositionEndRef.current < 50
+    ) {
+      return;
+    }
+    triggerSwipe("like");
   };
 
   const cardRotate = pan.x.interpolate({
-    inputRange: [-260, 0, 260],
-    outputRange: ["-9deg", "0deg", "9deg"],
+    inputRange: [-240, 0, 240],
+    outputRange: ["-8deg", "0deg", "8deg"],
     extrapolate: "clamp",
   });
 
@@ -482,49 +351,28 @@ export default function LifeFeedScreen() {
     extrapolate: "clamp",
   });
 
-  const scrapStampOpacity = pan.y.interpolate({
-    inputRange: [-100, -30, 0],
-    outputRange: [1, 0, 0],
-    extrapolate: "clamp",
-  });
-
-  const activeBanner =
-    LIFE_RHYTHM_BANNERS.find((b) => b.key === selectedAnchor) ||
-    LIFE_RHYTHM_BANNERS[0];
-
-  const statsSummary = useMemo(() => {
-    return decisionHistory.reduce(
-      (acc, cur) => {
-        acc[cur.action] += 1;
-        return acc;
-      },
-      { like: 0, scrap: 0, pass: 0 }
-    );
-  }, [decisionHistory]);
+  const showFeedAd = shouldShowAd(profile, "feed_enabled");
+  const isPro = profile?.plan === "pro";
+  const activityPoints = profile?.activity_points ?? 245;
+  const dailyLimit = profile?.preferences?.daily_limit ?? 10;
 
   return (
     <View className="flex-1 bg-[#F6F4EF]">
-      {/* Toast Notification */}
+      {/* Floating Toast */}
       {toastMessage && (
         <View className="absolute top-12 left-4 right-4 z-50 items-center pointer-events-box-none">
           <View className="w-full max-w-[680px] bg-[#161514] px-4 py-3 rounded-2xl flex-row items-center justify-between shadow-lg">
             <View className="flex-row items-center flex-1 mr-3">
-              <Feather name="check-circle" size={16} color="#F5C26B" />
+              <Feather name="zap" size={16} color="#F5C26B" />
               <Text className="text-white text-[13px] font-bold ml-2 flex-1">
                 {toastMessage}
               </Text>
             </View>
             <Pressable
-              onPress={() => {
-                setToastMessage(null);
-                router.push("/(tabs)/study");
-              }}
-              className="min-h-[44px] bg-[#F5C26B] px-3.5 rounded-xl flex-row items-center justify-center"
+              onPress={() => setToastMessage(null)}
+              className="min-h-[40px] px-2 items-center justify-center"
             >
-              <Text className="text-[#161514] text-xs font-extrabold mr-1">
-                퀴즈 풀기
-              </Text>
-              <Feather name="arrow-right" size={13} color="#161514" />
+              <Feather name="x" size={16} color="#A39E93" />
             </Pressable>
           </View>
         </View>
@@ -532,61 +380,110 @@ export default function LifeFeedScreen() {
 
       {/* Editorial Sticky Header */}
       <View className="bg-white border-b border-[#E6E3DC]">
-        <View className="w-full max-w-[680px] self-center pt-11 pb-3.5 px-4 flex-row items-center justify-between flex-wrap gap-2">
-          <View className="flex-1 mr-2 min-w-[200px]">
+        <View className="w-full max-w-[680px] self-center pt-10 pb-3 px-4">
+          <View className="flex-row items-center justify-between flex-wrap gap-2">
             <View className="flex-row items-center">
-              <Text className="text-[25px] font-black text-[#161514] tracking-tighter">
+              <Text className="text-[24px] font-black text-[#161514] tracking-tighter">
                 Lensi
               </Text>
-              <View className="ml-2 px-2.5 py-1 rounded-full bg-[#161514]">
-                <Text className="text-xs font-extrabold text-[#F5C26B] tracking-wide">
-                  AI MATCH DECK
-                </Text>
-              </View>
-            </View>
-            <Text className="text-[13px] text-[#6E6A63] mt-0.5 mwg-balance">
-              알고리즘이 고른 단 하나의 일상 카드
-            </Text>
-          </View>
-
-          <View className="flex-row items-center gap-2">
-            <Pressable
-              onPress={() => router.push("/(tabs)/study")}
-              className="min-h-[44px] bg-[#FAF8F4] border border-[#E6E3DC] px-3 rounded-2xl flex-row items-center justify-center"
-            >
-              <Feather name="zap" size={14} color="#C25E00" />
-              <Text className="text-xs font-extrabold text-[#161514] ml-1">
-                {streakCount}일
-              </Text>
-              <Text className="text-xs text-[#C8C3B8] mx-1">·</Text>
-              <Feather name="bookmark" size={13} color="#161514" />
-              <Text className="text-xs font-bold text-[#6E6A63] ml-1">
-                {bookmarksCount}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setShowFilterDrawer((prev) => !prev)}
-              className={`min-h-[44px] px-3.5 rounded-2xl border flex-row items-center justify-center ${
-                showFilterDrawer
-                  ? "bg-[#161514] border-[#161514]"
-                  : "bg-white border-[#E6E3DC]"
-              }`}
-            >
-              <Feather
-                name="sliders"
-                size={14}
-                color={showFilterDrawer ? "#F5C26B" : "#161514"}
-              />
-              <Text
-                className={`text-xs font-bold ml-1.5 ${
-                  showFilterDrawer ? "text-white" : "text-[#161514]"
+              <Pressable
+                onPress={() => setLoginModalVisible(true)}
+                className={`ml-2 px-2.5 py-1 rounded-full flex-row items-center ${
+                  isPro
+                    ? "bg-[#161514]"
+                    : "bg-[#FAF8F4] border border-[#E6E3DC]"
                 }`}
               >
-                필터 · 챌린지
-              </Text>
-            </Pressable>
+                <Feather
+                  name={isPro ? "award" : "clock"}
+                  size={11}
+                  color={isPro ? "#F5C26B" : "#C25E00"}
+                />
+                <Text
+                  className={`text-xs font-extrabold ml-1 ${
+                    isPro ? "text-[#F5C26B]" : "text-[#161514]"
+                  }`}
+                >
+                  {isPro
+                    ? profile?.pro_source === "activity"
+                      ? "PRO · 활동무료"
+                      : "PRO · 광고면제"
+                    : `FREE · ${dailyLimit}장/일`}
+                </Text>
+              </Pressable>
+            </View>
+
+            {/* Activity Points + Interaction Mode Segmented Toggle */}
+            <View className="flex-row items-center gap-2 flex-wrap">
+              <Pressable
+                onPress={() => router.push("/(tabs)/profile")}
+                className="min-h-[44px] px-3 rounded-xl bg-[#FFF6EC] border border-[#F2D5B3] flex-row items-center justify-center"
+              >
+                <Feather name="zap" size={13} color="#C25E00" />
+                <Text className="text-xs font-extrabold text-[#C25E00] ml-1">
+                  {activityPoints}/300 pt
+                </Text>
+              </Pressable>
+
+              <View className="flex-row bg-[#F6F4EF] p-1 rounded-xl border border-[#E6E3DC]">
+                {INTERACTION_MODES.map((m) => {
+                  const active = interactionMode === m.key;
+                  return (
+                    <Pressable
+                      key={m.key}
+                      onPress={() => interactionModeMutation.mutate(m.key)}
+                      className={`min-h-[38px] px-2.5 rounded-lg flex-row items-center justify-center ${
+                        active ? "bg-[#161514]" : "bg-transparent"
+                      }`}
+                    >
+                      <Feather
+                        name={m.icon}
+                        size={12}
+                        color={active ? "#F5C26B" : "#6E6A63"}
+                      />
+                      <Text
+                        className={`text-xs font-bold ml-1 ${
+                          active ? "text-white" : "text-[#6E6A63]"
+                        }`}
+                      >
+                        {m.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
           </View>
+
+          {/* Parent Tag Group Filter Strip */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            className="mt-3"
+          >
+            {PARENT_TAG_GROUPS.map((group) => {
+              const active = selectedGroup === group;
+              return (
+                <Pressable
+                  key={group}
+                  onPress={() => setSelectedGroup(group)}
+                  className={`min-h-[40px] mr-2 px-3.5 rounded-full border items-center justify-center ${
+                    active
+                      ? "bg-[#161514] border-[#161514]"
+                      : "bg-[#FAF8F4] border-[#E6E3DC]"
+                  }`}
+                >
+                  <Text
+                    className={`text-xs font-bold ${
+                      active ? "text-white" : "text-[#6E6A63]"
+                    }`}
+                  >
+                    {group}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
       </View>
 
@@ -595,338 +492,116 @@ export default function LifeFeedScreen() {
         contentContainerStyle={{ paddingBottom: 48 }}
       >
         <View className="w-full max-w-[680px] self-center px-4 pt-4">
-          {/* Interaction Mode Selector + Progress Bar */}
-          <View className="p-3 rounded-[20px] bg-white border border-[#E6E3DC] mb-4">
-            <View className="flex-row items-center justify-between flex-wrap gap-2">
-              {/* Swipe vs Click Mode Segmented Control */}
-              <View className="flex-row bg-[#F6F4EF] p-1 rounded-xl border border-[#E6E3DC] flex-1 min-w-[230px]">
-                <Pressable
-                  onPress={() => {
-                    setInteractionMode("swipe");
-                    Haptics.selectionAsync().catch(() => {});
-                  }}
-                  className={`flex-1 min-h-[44px] px-3 rounded-lg flex-row items-center justify-center ${
-                    interactionMode === "swipe" ? "bg-[#161514]" : "bg-transparent"
-                  }`}
-                >
-                  <Feather
-                    name="move"
-                    size={14}
-                    color={interactionMode === "swipe" ? "#F5C26B" : "#6E6A63"}
-                  />
-                  <Text
-                    className={`text-xs font-extrabold ml-1.5 ${
-                      interactionMode === "swipe"
-                        ? "text-white"
-                        : "text-[#6E6A63]"
-                    }`}
-                  >
-                    스와이프식
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => {
-                    setInteractionMode("click");
-                    Haptics.selectionAsync().catch(() => {});
-                  }}
-                  className={`flex-1 min-h-[44px] px-3 rounded-lg flex-row items-center justify-center ${
-                    interactionMode === "click" ? "bg-[#161514]" : "bg-transparent"
-                  }`}
-                >
-                  <Feather
-                    name="mouse-pointer"
-                    size={14}
-                    color={interactionMode === "click" ? "#F5C26B" : "#6E6A63"}
-                  />
-                  <Text
-                    className={`text-xs font-extrabold ml-1.5 ${
-                      interactionMode === "click"
-                        ? "text-white"
-                        : "text-[#6E6A63]"
-                    }`}
-                  >
-                    클릭식
-                  </Text>
-                </Pressable>
-              </View>
-
-              {/* Deck Counter + Rewind Button */}
-              <View className="flex-row items-center gap-2">
-                <View className="px-3 py-2 rounded-xl bg-[#FAF8F4] border border-[#E6E3DC]">
-                  <Text className="text-xs font-bold text-[#161514]">
-                    남은 {remainingCards.length}장 · 완료 {decisionHistory.length}장
+          {/* Zero-Friction Onboarding Card (Screens 1 & 2) */}
+          {showOnboarding && (
+            <View className="mb-4 p-4 rounded-[22px] bg-[#161514] border border-[#2C2A27]">
+              <View className="flex-row items-center justify-between mb-1.5">
+                <View className="flex-row items-center">
+                  <Feather name="zap" size={14} color="#F5C26B" />
+                  <Text className="text-xs font-extrabold text-[#F5C26B] ml-1.5 uppercase tracking-wider">
+                    ZERO-FRICTION START · {profile?.nickname || "지훈 · 성수"}
                   </Text>
                 </View>
-
                 <Pressable
-                  onPress={handleRewind}
-                  disabled={decisionHistory.length === 0}
-                  className={`min-h-[44px] px-3 rounded-xl border flex-row items-center justify-center ${
-                    decisionHistory.length > 0
-                      ? "bg-white border-[#E6E3DC]"
-                      : "bg-[#F6F4EF] border-[#E6E3DC] opacity-45"
-                  }`}
+                  onPress={() => setShowOnboarding(false)}
+                  className="px-2 py-1"
                 >
-                  <Feather name="rotate-ccw" size={14} color="#C25E00" />
-                  <Text className="text-xs font-bold text-[#161514] ml-1.5">
-                    되돌리기
+                  <Text className="text-xs font-bold text-[#A39E93]">
+                    먼저 둘러보기
+                  </Text>
+                </Pressable>
+              </View>
+              <Text className="text-white text-[15px] font-bold leading-5 mwg-pretty">
+                복잡한 관심사 설문 없이 오늘의 일상 사진 한 장만 올리면 N시간 뒤 자동 삭제되고, 활동 포인트로 Pro도 무료 해금됩니다.
+              </Text>
+              <View className="flex-row items-center gap-2 mt-3 flex-wrap">
+                <Pressable
+                  onPress={() => router.push("/(tabs)/post")}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#F5C26B] flex-row items-center justify-center"
+                >
+                  <Feather name="camera" size={14} color="#161514" />
+                  <Text className="text-[#161514] text-xs font-extrabold ml-1.5">
+                    첫 휘발성 피드 올리기 (+10 pt)
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setLoginModalVisible(true)}
+                  className="min-h-[44px] px-3.5 rounded-xl bg-[#262422] flex-row items-center justify-center"
+                >
+                  <Feather name="log-in" size={13} color="#E6E3DC" />
+                  <Text className="text-[#E6E3DC] text-xs font-bold ml-1.5">
+                    간편 계정 전환
                   </Text>
                 </Pressable>
               </View>
             </View>
+          )}
 
-            {/* Mode Helper Strip */}
-            <View className="mt-2.5 pt-2.5 border-t border-[#F1EFE9] flex-row items-center justify-between flex-wrap gap-2">
-              {interactionMode === "swipe" ? (
-                <Text className="text-xs font-semibold text-[#6E6A63]">
-                  ← 좌로 밀면 PASS · ↑ 위로 밀면 단어장 스크랩 · 우로 밀면 LIKE 공명 →
+          {/* Auto-Promotion Banner if 300pt Reached */}
+          {proPromotionBanner && (
+            <View className="mb-4 p-4 rounded-2xl bg-[#E6F4EF] border border-[#155E4B] flex-row items-center justify-between">
+              <View className="flex-1 mr-3">
+                <Text className="text-[14px] font-extrabold text-[#155E4B]">
+                  활동 포인트 300 pt 달성 → Lensi Pro 30일 무료 해금!
                 </Text>
-              ) : (
-                <Text className="text-xs font-semibold text-[#6E6A63]">
-                  클릭식 활성: 카드 아래 또는 상단 결정 버튼으로 차분히 선택하세요
+                <Text className="text-xs text-[#155E4B] mt-0.5">
+                  모든 광고가 자동 면제되고 큐레이션 상단 부스트가 적용됩니다.
                 </Text>
-              )}
-              <Text className="text-xs font-bold text-[#C25E00]">
-                {activeChip.label} · {activeBanner.shortLabel}
-              </Text>
+              </View>
+              <Pressable
+                onPress={() => setProPromotionBanner(false)}
+                className="min-h-[40px] px-2 items-center justify-center"
+              >
+                <Feather name="x" size={16} color="#155E4B" />
+              </Pressable>
             </View>
+          )}
+
+          {/* Daily Quota Status Pill */}
+          <View className="flex-row items-center justify-between mb-3 px-1">
+            <Text className="text-xs font-bold text-[#6E6A63]">
+              오늘의 큐레이션 남은 카드 {cards.length}장 (한도{" "}
+              {isPro && dailyLimit > 20 ? "무제한" : `${dailyLimit}장`}) · 세션{" "}
+              {sessionSwipes}건 완료
+            </Text>
+            <Text className="text-xs font-bold text-[#C25E00]">
+              {profile?.preferences?.feed_mode === "recent"
+                ? "정렬: 최신순"
+                : "알고리즘 70:30"}
+            </Text>
           </View>
 
-          {/* Collapsible Filter & Daily Challenge Drawer */}
-          {showFilterDrawer && (
-            <View className="mb-5">
-              {/* Time-of-Day Life Rhythm Card */}
-              <View className="p-5 rounded-[24px] bg-[#161514]">
-                <View className="flex-row items-center justify-between mb-2 flex-wrap gap-2">
-                  <Text className="text-xs font-bold text-[#F5C26B] uppercase tracking-widest">
-                    LIFE RHYTHM
-                  </Text>
-                  <Text className="text-xs font-medium text-[#A39E93]">
-                    {data?.smart_mix_meta
-                      ? `맞춤 80% (${data.smart_mix_meta.targeted_count}) · 글로벌 픽 20% (${data.smart_mix_meta.global_golden_count})`
-                      : "8:2 스마트 믹스 활성"}
-                  </Text>
-                </View>
-                <View className="flex-row items-center mt-0.5">
-                  <Feather name={activeBanner.icon} size={18} color="#F5C26B" />
-                  <Text className="text-white text-[17px] font-bold ml-2 tracking-tight">
-                    {activeBanner.title}
-                  </Text>
-                </View>
-                <Text className="text-[#C8C3B8] text-[14px] mt-1 leading-5">
-                  {activeBanner.subtitle}
-                </Text>
-
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  className="mt-3.5"
-                >
-                  {LIFE_RHYTHM_BANNERS.map((banner) => {
-                    const isSelected = selectedAnchor === banner.key;
-                    return (
-                      <Pressable
-                        key={banner.key}
-                        onPress={() => setSelectedAnchor(banner.key)}
-                        className={`min-h-[44px] mr-2 px-3.5 rounded-full flex-row items-center justify-center ${
-                          isSelected ? "bg-[#F5C26B]" : "bg-[#262422]"
-                        }`}
-                      >
-                        <Feather
-                          name={banner.icon}
-                          size={13}
-                          color={isSelected ? "#161514" : "#C8C3B8"}
-                        />
-                        <Text
-                          className={`text-[13px] font-bold ml-1.5 ${
-                            isSelected ? "text-[#161514]" : "text-[#E6E3DC]"
-                          }`}
-                        >
-                          {banner.shortLabel}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </View>
-
-              {/* Daily Global Prompt */}
-              {dailyPrompt && (
-                <View className="mt-3 p-5 rounded-[24px] bg-white border border-[#E6E3DC]">
-                  <View className="flex-row items-center justify-between mb-2 flex-wrap gap-2">
-                    <View className="px-3 py-1 rounded-full bg-[#FAF8F4] border border-[#E6E3DC] flex-row items-center">
-                      <Feather name="globe" size={12} color="#C25E00" />
-                      <Text className="text-xs font-extrabold text-[#C25E00] ml-1.5 tracking-wide uppercase">
-                        오늘의 글로벌 동시 챌린지
-                      </Text>
-                    </View>
-                    <Text className="text-xs font-bold text-[#6E6A63]">
-                      {dailyPrompt.participants.toLocaleString()}명 참여 · +
-                      {dailyPrompt.reward_points}P
-                    </Text>
-                  </View>
-
-                  <Text className="text-[16px] font-bold text-[#161514] mt-1 leading-6 mwg-balance">
-                    “{dailyPrompt.title}”
-                  </Text>
-                  <Text className="text-[14px] text-[#6E6A63] mt-1 leading-6 mwg-pretty">
-                    {dailyPrompt.prompt_question}
-                  </Text>
-
-                  <Pressable
-                    onPress={() =>
-                      router.push({
-                        pathname: "/(tabs)/post",
-                        params: {
-                          missionWord:
-                            dailyPrompt.keywords_by_lang[targetLanguage] ||
-                            dailyPrompt.keywords_by_lang.ko ||
-                            dailyPrompt.title,
-                          promptTitle: dailyPrompt.title,
-                          suggestedTag: dailyPrompt.suggested_tag,
-                          suggestedAnchor: dailyPrompt.anchor,
-                        },
-                      })
-                    }
-                    className="mt-3.5 min-h-[46px] bg-[#161514] px-4 rounded-2xl flex-row items-center justify-center"
-                  >
-                    <Feather name="camera" size={15} color="#F5C26B" />
-                    <Text className="text-white text-[13px] font-bold ml-2 mr-1.5">
-                      이 주제로 내 일상 기록하고 +{dailyPrompt.reward_points}P 받기
-                    </Text>
-                    <Feather name="arrow-right" size={14} color="#F5C26B" />
-                  </Pressable>
-                </View>
-              )}
-
-              {/* Region Chips + Search */}
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                className="py-3.5"
-              >
-                {filterChips.map((chip) => {
-                  const active = selectedChipId === chip.id;
-                  return (
-                    <Pressable
-                      key={chip.id}
-                      onPress={() => setSelectedChipId(chip.id)}
-                      className={`min-h-[44px] mr-2 px-4 rounded-full border items-center justify-center ${
-                        active
-                          ? "bg-[#161514] border-[#161514]"
-                          : "bg-white border-[#E6E3DC]"
-                      }`}
-                    >
-                      <Text
-                        className={`text-[13px] font-bold ${
-                          active ? "text-white" : "text-[#6E6A63]"
-                        }`}
-                      >
-                        {chip.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-
-              <View className="min-h-[48px] flex-row items-center bg-white border border-[#E6E3DC] rounded-2xl px-4">
-                <Feather name="search" size={16} color="#8C877E" />
-                <TextInput
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  placeholder="단어, 도시(Seoul, Madrid), #문화태그 검색..."
-                  placeholderTextColor="#8C877E"
-                  className="flex-1 text-[15px] text-[#161514] ml-2.5 py-2"
-                />
-                {searchQuery.length > 0 && (
-                  <Pressable
-                    onPress={() => setSearchQuery("")}
-                    className="min-h-[44px] px-2 items-center justify-center"
-                  >
-                    <Feather name="x" size={16} color="#6E6A63" />
-                  </Pressable>
-                )}
-              </View>
-            </View>
-          )}
-
-          {/* Tinder-Style Action Dock in Click Mode (Quick Top Access) */}
-          {interactionMode === "click" && currentCard && (
-            <View className="flex-row items-center gap-2.5 mb-4">
-              <Pressable
-                onPress={() => triggerCardAction("pass")}
-                className="flex-1 min-h-[54px] rounded-2xl bg-white border border-[#FECACA] flex-row items-center justify-center px-3"
-              >
-                <Feather name="x" size={18} color="#B91C1C" />
-                <Text className="text-[14px] font-extrabold text-[#B91C1C] ml-1.5">
-                  PASS 넘기기
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => triggerCardAction("scrap")}
-                className="flex-1 min-h-[54px] rounded-2xl bg-[#FFF6EC] border border-[#F2D5B3] flex-row items-center justify-center px-3"
-              >
-                <Feather name="bookmark" size={17} color="#C25E00" />
-                <Text className="text-[14px] font-extrabold text-[#C25E00] ml-1.5">
-                  단어 스크랩
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => triggerCardAction("like")}
-                className="flex-1 min-h-[54px] rounded-2xl bg-[#155E4B] flex-row items-center justify-center px-3"
-              >
-                <Feather name="heart" size={17} color="#FFFFFF" />
-                <Text className="text-[14px] font-extrabold text-white ml-1.5">
-                  LIKE 공명
-                </Text>
-              </Pressable>
-            </View>
-          )}
-
-          {/* Single-Card Deck Stage */}
+          {/* 1-Card Tinder Curation Stack */}
           {isLoading ? (
             <View className="py-20 items-center bg-white rounded-[24px] border border-[#E6E3DC]">
               <ActivityIndicator size="large" color="#C25E00" />
               <Text className="text-[15px] text-[#6E6A63] mt-3">
-                8:2 스마트 믹스 알고리즘이 최적의 카드를 고르는 중...
+                계층형 태그 점수와 활성 지수 부스트로 큐레이션을 계산 중...
               </Text>
             </View>
           ) : currentCard ? (
             <View className="relative">
-              {/* Physical Deck Depth Preview (Next Card Behind) */}
+              {/* Next Card Preview Stack Layer */}
               {nextCard && (
                 <View
                   pointerEvents="none"
                   style={{
                     position: "absolute",
-                    top: 12,
+                    top: 10,
                     left: 12,
                     right: 12,
-                    bottom: -12,
+                    bottom: -10,
                     transform: [{ scale: 0.97 }],
                     opacity: 0.45,
                     zIndex: 0,
                   }}
-                  className="rounded-[24px] bg-white border border-[#E6E3DC] overflow-hidden"
-                >
-                  <View className="p-5">
-                    <Text className="text-xs font-bold text-[#8C877E]">
-                      다음 추천 후보 · 알고리즘 매칭 {nextCard.matchBadge.score}%
-                    </Text>
-                    <Text className="text-[16px] font-bold text-[#6E6A63] mt-1">
-                      {nextCard.post.key_word} ({nextCard.post.city_name})
-                    </Text>
-                  </View>
-                </View>
+                  className="rounded-[24px] bg-white border border-[#E6E3DC]"
+                />
               )}
 
-              {/* Active Front Card (Animated Swipeable / Clickable) */}
               <Animated.View
-                key={currentCard.post.id}
-                {...(interactionMode === "swipe" ? panResponder.panHandlers : {})}
+                key={currentCard.id}
+                {...(swipeEnabled ? panResponder.panHandlers : {})}
                 style={{
                   zIndex: 10,
                   transform: [
@@ -936,13 +611,13 @@ export default function LifeFeedScreen() {
                   ],
                 }}
               >
-                {/* Live Tinder Stamp Overlays */}
+                {/* Live LIKE / PASS Stamp Overlays */}
                 <Animated.View
                   pointerEvents="none"
                   style={{
                     opacity: activeStamp === "like" ? 1 : likeStampOpacity,
                     position: "absolute",
-                    top: 72,
+                    top: 84,
                     left: 24,
                     zIndex: 30,
                     transform: [{ rotate: "-10deg" }],
@@ -950,7 +625,7 @@ export default function LifeFeedScreen() {
                   className="px-4 py-2 rounded-xl bg-[#155E4B]/95 border-2 border-white shadow-md"
                 >
                   <Text className="text-[16px] font-black text-white tracking-wider">
-                    LIKE · 문화 공명
+                    LIKE · 공감
                   </Text>
                 </Animated.View>
 
@@ -959,7 +634,7 @@ export default function LifeFeedScreen() {
                   style={{
                     opacity: activeStamp === "pass" ? 1 : passStampOpacity,
                     position: "absolute",
-                    top: 72,
+                    top: 84,
                     right: 24,
                     zIndex: 30,
                     transform: [{ rotate: "10deg" }],
@@ -971,193 +646,424 @@ export default function LifeFeedScreen() {
                   </Text>
                 </Animated.View>
 
-                <Animated.View
-                  pointerEvents="none"
-                  style={{
-                    opacity: activeStamp === "scrap" ? 1 : scrapStampOpacity,
-                    position: "absolute",
-                    top: 120,
-                    alignSelf: "center",
-                    zIndex: 30,
-                  }}
-                  className="px-5 py-2.5 rounded-xl bg-[#C25E00]/95 border-2 border-white shadow-md"
-                >
-                  <Text className="text-[16px] font-black text-white tracking-wider">
-                    SUPER SCRAP · 단어장 저장
-                  </Text>
-                </Animated.View>
+                <View className="rounded-[24px] bg-white border border-[#E6E3DC] overflow-hidden shadow-sm">
+                  {/* Author Header + Boost Badge + Report/Block */}
+                  <View className="flex-row items-center justify-between px-4 py-3.5 border-b border-[#F1EFE9]">
+                    <View className="flex-row items-center flex-1 mr-2">
+                      <Image
+                        source={{ uri: currentCard.author_avatar }}
+                        className="w-11 h-11 rounded-full bg-[#EFECE4] border border-[#E6E3DC]"
+                      />
+                      <View className="ml-3 flex-1">
+                        <View className="flex-row items-center flex-wrap gap-1.5">
+                          <Text className="text-[15px] font-bold text-[#161514]">
+                            {currentCard.author_nickname}
+                          </Text>
+                          {currentCard.author_plan === "pro" && (
+                            <View className="px-2 py-0.5 rounded-full bg-[#161514]">
+                              <Text className="text-xs font-extrabold text-[#F5C26B]">
+                                PRO
+                              </Text>
+                            </View>
+                          )}
+                          {currentCard.is_boosted_creator && (
+                            <View className="px-2 py-0.5 rounded-full bg-[#FFF6EC] border border-[#F2D5B3] flex-row items-center">
+                              <Feather name="trending-up" size={11} color="#C25E00" />
+                              <Text className="text-xs font-bold text-[#C25E00] ml-1">
+                                활성 과노출
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text className="text-xs text-[#6E6A63] mt-0.5">
+                          연속 {currentCard.author_streak_days}일 · 활성 지수{" "}
+                          {currentCard.author_activity_points} pt
+                        </Text>
+                      </View>
+                    </View>
 
-                <PhotoCard
-                  post={currentCard.post}
-                  onScrapWord={handleOpenScrapSheet}
-                  noBottomMargin
-                  matchBadge={currentCard.matchBadge}
-                />
+                    <Pressable
+                      onPress={() => setReportModalCard(currentCard)}
+                      className="min-h-[44px] px-3 rounded-xl bg-[#FAF8F4] border border-[#E6E3DC] flex-row items-center justify-center"
+                    >
+                      <Feather name="flag" size={13} color="#6E6A63" />
+                      <Text className="text-xs font-semibold text-[#6E6A63] ml-1">
+                        신고
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  {/* Ephemeral Photo Stage */}
+                  <View className="relative w-full h-[350px] bg-[#161514]">
+                    <Image
+                      source={{ uri: currentCard.image_url }}
+                      className="w-full h-full"
+                      resizeMode="cover"
+                    />
+
+                    {/* Ephemeral TTL Countdown Pill */}
+                    <View className="absolute top-3.5 left-3.5 bg-[#161514]/85 px-3 py-1.5 rounded-full border border-[#F5C26B]/40 flex-row items-center">
+                      <Feather name="clock" size={12} color="#F5C26B" />
+                      <Text className="text-xs font-extrabold text-[#F5C26B] ml-1.5">
+                        {currentCard.hours_left}h left · 자동 삭제
+                      </Text>
+                    </View>
+
+                    {/* Algorithm Match Score Pill */}
+                    <View className="absolute top-3.5 right-3.5 bg-black/65 px-3 py-1.5 rounded-full border border-white/15 flex-row items-center">
+                      <Feather name="sliders" size={12} color="#86EFAC" />
+                      <Text className="text-xs font-extrabold text-white ml-1.5">
+                        취향 매칭 {currentCard.match_score}%
+                      </Text>
+                    </View>
+
+                    <LinearGradient
+                      colors={[
+                        "transparent",
+                        "rgba(18,17,16,0.55)",
+                        "rgba(18,17,16,0.94)",
+                      ]}
+                      locations={[0.35, 0.7, 1]}
+                      style={{
+                        position: "absolute",
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        paddingHorizontal: 18,
+                        paddingTop: 52,
+                        paddingBottom: 16,
+                      }}
+                    >
+                      <Text className="text-[17px] font-bold text-white leading-6 mwg-pretty">
+                        {currentCard.caption || "오늘의 순간을 사진으로 기록했어요."}
+                      </Text>
+                    </LinearGradient>
+                  </View>
+
+                  {/* Card Body: Hierarchical Tags, Emoji Reactions, 1-Line Comment */}
+                  <View className="p-4">
+                    {/* Hierarchical Tag Chips */}
+                    <View className="flex-row flex-wrap mb-3">
+                      {(currentCard.tags || []).map((tag) => (
+                        <View
+                          key={tag.id}
+                          className="mr-2 mb-1.5 px-3 py-1 rounded-full bg-[#FAF8F4] border border-[#E6E3DC]"
+                        >
+                          <Text className="text-xs font-bold text-[#161514]">
+                            <Text className="text-[#C25E00]">
+                              {tag.parent_group}
+                            </Text>{" "}
+                            · #{tag.name}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+
+                    {/* Emoji Reactions (Screen 4) */}
+                    <View className="flex-row items-center justify-between gap-2 mb-3">
+                      {EMOJI_OPTIONS.map((item) => {
+                        const counts =
+                          localReactions[currentCard.id] ||
+                          currentCard.reactions_json;
+                        const countVal = counts?.[item.key] ?? 0;
+                        return (
+                          <Pressable
+                            key={item.key}
+                            onPress={() =>
+                              handleEmojiReact(currentCard, item.key)
+                            }
+                            className="flex-1 min-h-[44px] px-2 rounded-xl bg-[#FAF8F4] border border-[#E6E3DC] flex-row items-center justify-center"
+                          >
+                            <Text className="text-[14px]">{item.emoji}</Text>
+                            <Text className="text-xs font-bold text-[#161514] ml-1">
+                              {countVal}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+
+                    {/* One-Line Comment Input (+8 pt when swiping/clicking) */}
+                    <View className="min-h-[46px] flex-row items-center bg-[#FAF8F4] border border-[#E6E3DC] rounded-xl px-3">
+                      <Feather name="message-square" size={14} color="#8C877E" />
+                      <TextInput
+                        ref={commentInputRef}
+                        value={commentText}
+                        onChangeText={setCommentText}
+                        onKeyPress={handleCommentKeyPress}
+                        placeholder="짧은 한 줄 공감 남기기 (LIKE 시 +8 pt 보너스)"
+                        placeholderTextColor="#8C877E"
+                        className="flex-1 text-[14px] text-[#161514] ml-2 py-2"
+                      />
+                    </View>
+                  </View>
+                </View>
               </Animated.View>
 
-              {/* Bottom Tinder Control Dock (Always Accessible in Both Swipe & Click Modes) */}
-              <View className="mt-6 flex-row items-center justify-center gap-3">
-                <Pressable
-                  onPress={() => triggerCardAction("pass")}
-                  className="flex-1 min-h-[56px] rounded-2xl bg-white border border-[#E6E3DC] flex-row items-center justify-center shadow-sm"
-                >
-                  <Feather name="x" size={20} color="#B91C1C" />
-                  <Text className="text-[14px] font-extrabold text-[#161514] ml-2">
-                    PASS
-                  </Text>
-                </Pressable>
+              {/* Action Buttons (Shown cleanly when mode is 'both' or 'button') */}
+              {buttonEnabled ? (
+                <View className="mt-5 flex-row items-center gap-3">
+                  <Pressable
+                    onPress={() => triggerSwipe("pass")}
+                    disabled={swipeMutation.isPending}
+                    className="flex-1 min-h-[56px] rounded-2xl bg-white border border-[#E6E3DC] flex-row items-center justify-center shadow-sm"
+                  >
+                    <Feather name="x" size={20} color="#B91C1C" />
+                    <Text className="text-[15px] font-extrabold text-[#161514] ml-2">
+                      PASS 넘기기
+                    </Text>
+                  </Pressable>
 
-                <Pressable
-                  onPress={() => triggerCardAction("scrap")}
-                  className="flex-1 min-h-[56px] rounded-2xl bg-[#FFF6EC] border border-[#F2D5B3] flex-row items-center justify-center shadow-sm"
-                >
-                  <Feather name="bookmark" size={18} color="#C25E00" />
-                  <Text className="text-[14px] font-extrabold text-[#C25E00] ml-2">
-                    단어 스크랩
+                  <Pressable
+                    onPress={() => triggerSwipe("like")}
+                    disabled={swipeMutation.isPending}
+                    className="flex-1 min-h-[56px] rounded-2xl bg-[#161514] flex-row items-center justify-center shadow-sm"
+                  >
+                    <Feather name="heart" size={18} color="#F5C26B" />
+                    <Text className="text-[15px] font-extrabold text-white ml-2">
+                      LIKE 공감 (+{commentText.trim() ? 8 : 5} pt)
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <View className="mt-4 py-3 px-4 rounded-2xl bg-white border border-[#E6E3DC] items-center">
+                  <Text className="text-xs font-bold text-[#6E6A63]">
+                    스와이프 전용 모드: ← 좌로 밀면 PASS · 우로 밀면 LIKE 공감 →
                   </Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => triggerCardAction("like")}
-                  className="flex-1 min-h-[56px] rounded-2xl bg-[#161514] flex-row items-center justify-center shadow-sm"
-                >
-                  <Feather name="heart" size={18} color="#F5C26B" />
-                  <Text className="text-[14px] font-extrabold text-white ml-2">
-                    LIKE 공명
-                  </Text>
-                </Pressable>
-              </View>
+                </View>
+              )}
             </View>
           ) : (
-            /* Deck Exhausted / Summary Screen */
+            /* Deck Completed State */
             <View className="p-8 rounded-[24px] bg-white border border-[#E6E3DC] items-center">
               <View className="w-14 h-14 rounded-full bg-[#FAF8F4] border border-[#E6E3DC] items-center justify-center mb-4">
                 <Feather name="check-circle" size={26} color="#155E4B" />
               </View>
-              <Text className="text-[20px] font-black text-[#161514] text-center">
-                오늘 추천된 알고리즘 덱을 모두 확인했어요
+              <Text className="text-[19px] font-black text-[#161514] text-center">
+                오늘 추천된 휘발성 카드를 모두 확인했어요
               </Text>
               <Text className="text-[14px] text-[#6E6A63] text-center mt-2 leading-6 mwg-pretty">
-                방금 남긴 선택 취향을 반영해 다음 피드를 정렬할 준비가 되었습니다.
+                방금 기록한 태그 점수가 다음 큐레이션(상위 태그 70% + 탐색 30%)에 즉시 반영되었습니다.
               </Text>
-
-              <View className="flex-row items-center gap-3 mt-5 w-full">
-                <View className="flex-1 p-3.5 rounded-2xl bg-[#E6F4EF] border border-[#BCE3D6] items-center">
-                  <Text className="text-xs font-bold text-[#155E4B]">
-                    LIKE 공명
-                  </Text>
-                  <Text className="text-[20px] font-black text-[#155E4B] mt-0.5">
-                    {statsSummary.like}
-                  </Text>
-                </View>
-                <View className="flex-1 p-3.5 rounded-2xl bg-[#FFF6EC] border border-[#F2D5B3] items-center">
-                  <Text className="text-xs font-bold text-[#C25E00]">
-                    단어 스크랩
-                  </Text>
-                  <Text className="text-[20px] font-black text-[#C25E00] mt-0.5">
-                    {statsSummary.scrap}
-                  </Text>
-                </View>
-                <View className="flex-1 p-3.5 rounded-2xl bg-[#FAF8F4] border border-[#E6E3DC] items-center">
-                  <Text className="text-xs font-bold text-[#6E6A63]">PASS</Text>
-                  <Text className="text-[20px] font-black text-[#6E6A63] mt-0.5">
-                    {statsSummary.pass}
-                  </Text>
-                </View>
-              </View>
-
               <View className="w-full gap-2.5 mt-6">
                 <Pressable
-                  onPress={() => {
-                    handleResetDeck();
-                    refetch();
+                  onPress={async () => {
+                    await resetDemoSwipes(activeUserId);
+                    await refetch();
+                    showToast("데모 스와이프 기록을 초기화하고 새 카드를 불러왔습니다.");
                   }}
                   className="min-h-[50px] bg-[#161514] rounded-2xl flex-row items-center justify-center"
                 >
                   <Feather name="refresh-cw" size={16} color="#F5C26B" />
-                  <Text className="text-white text-[15px] font-bold ml-2">
-                    취향 반영해 덱 다시 매칭하기
+                  <Text className="text-white text-[14px] font-bold ml-2">
+                    스와이프 기록 초기화 & 다시 매칭하기
                   </Text>
                 </Pressable>
-
                 <Pressable
-                  onPress={() => router.push("/(tabs)/study")}
+                  onPress={() => router.push("/(tabs)/post")}
                   className="min-h-[50px] bg-[#FAF8F4] border border-[#E6E3DC] rounded-2xl flex-row items-center justify-center"
                 >
-                  <Feather name="book-open" size={16} color="#161514" />
-                  <Text className="text-[#161514] text-[15px] font-bold ml-2">
-                    스크랩한 표현 3분 퀴즈 풀기
+                  <Feather name="plus" size={16} color="#161514" />
+                  <Text className="text-[#161514] text-[14px] font-bold ml-2">
+                    새 일상 사진 올리고 +10 pt 받기
                   </Text>
                 </Pressable>
               </View>
             </View>
           )}
+
+          {/* Conditional Sponsored Ad Slot (PRD 4.5 — hidden for Pro or ads.feed_enabled = false) */}
+          {showFeedAd && (
+            <View className="mt-5 p-4 rounded-2xl bg-white border border-[#E6E3DC]">
+              <View className="flex-row items-center justify-between mb-1.5">
+                <View className="px-2 py-0.5 rounded bg-[#FAF8F4] border border-[#E6E3DC]">
+                  <Text className="text-xs font-bold text-[#6E6A63]">
+                    SPONSORED · 피드 광고 영역
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => toggleFeedAdsMutation.mutate()}
+                  className="min-h-[36px] px-2.5 rounded-lg bg-[#FAF8F4] items-center justify-center"
+                >
+                  <Text className="text-xs font-bold text-[#C25E00]">
+                    피드 광고 끄기
+                  </Text>
+                </Pressable>
+              </View>
+              <Text className="text-[14px] font-bold text-[#161514]">
+                성수 로스터리 스페셜티 원두 구독 · 첫 달 30% 할인
+              </Text>
+              <Text className="text-xs text-[#6E6A63] mt-1">
+                무료 등급 사용자에게만 노출됩니다. 활동 포인트 300 pt 달성 시 Lensi Pro가 무료 해금되어 모든 영역의 광고가 자동 면제됩니다.
+              </Text>
+            </View>
+          )}
         </View>
       </ScrollView>
 
-      {/* Instant Word Scrap Bottom Sheet Modal */}
+      {/* Mutual Match Celebration Modal (Milestone 4) */}
       <Modal
-        visible={scrapModalVisible}
+        visible={Boolean(matchModalData)}
         transparent
-        animationType="slide"
-        onRequestClose={() => setScrapModalVisible(false)}
+        animationType="fade"
+        onRequestClose={() => setMatchModalData(null)}
       >
-        <View className="flex-1 bg-black/55 justify-end sm:justify-center sm:items-center p-0 sm:p-4">
-          <View className="bg-white w-full max-w-[540px] rounded-t-[28px] sm:rounded-[28px] p-6 border border-[#E6E3DC]">
-            <View className="flex-row items-center justify-between mb-4">
-              <View className="flex-row items-center">
-                <Feather name="bookmark" size={18} color="#C25E00" />
-                <Text className="text-[17px] font-extrabold text-[#161514] ml-2">
-                  내 스터디로 단어 스크랩
-                </Text>
-              </View>
-              <Pressable
-                onPress={() => setScrapModalVisible(false)}
-                className="min-h-[44px] px-3 flex-row items-center justify-center rounded-full bg-[#F6F4EF]"
-              >
-                <Feather name="x" size={16} color="#6E6A63" />
-              </Pressable>
+        <View className="flex-1 bg-black/60 items-center justify-center p-5">
+          <View className="w-full max-w-[440px] rounded-[28px] bg-white p-6 border border-[#E6E3DC] items-center">
+            <View className="px-3 py-1 rounded-full bg-[#E6F4EF] border border-[#BCE3D6] mb-3">
+              <Text className="text-xs font-extrabold text-[#155E4B]">
+                MUTUAL MATCH · 취향 연결 완료
+              </Text>
             </View>
-
-            {scrapTarget && (
+            {matchModalData && (
               <>
-                <View className="p-4 rounded-2xl bg-[#FAF8F4] border border-[#E6E3DC] mb-4">
-                  <Text className="text-xs text-[#C25E00] font-bold uppercase tracking-wider">
-                    선택한 단어 · {scrapTarget.post.city_name}
-                  </Text>
-                  <Text className="text-[22px] font-black text-[#161514] mt-1">
-                    {scrapTarget.word}
-                  </Text>
-                  <Text className="text-[15px] text-[#6E6A63] mt-2 leading-6">
-                    “{scrapTarget.sentence}”
-                  </Text>
-                </View>
-
-                <Text className="text-[13px] font-bold text-[#161514] mb-1.5">
-                  기억할 문화적 맥락 & 의미 메모
-                </Text>
-                <TextInput
-                  value={customMeaning}
-                  onChangeText={setCustomMeaning}
-                  multiline
-                  placeholderTextColor="#8C877E"
-                  className="bg-[#FAF8F4] border border-[#E6E3DC] rounded-2xl p-3.5 text-[15px] text-[#161514] min-h-[84px] mb-5 leading-6"
+                <Image
+                  source={{ uri: matchModalData.avatar }}
+                  className="w-20 h-20 rounded-full border-2 border-[#C25E00] mb-3"
                 />
-
-                <Pressable
-                  onPress={handleConfirmScrap}
-                  disabled={scrapMutation.isPending}
-                  className="min-h-[48px] bg-[#161514] rounded-2xl items-center justify-center flex-row"
-                >
-                  <Feather name="check" size={16} color="#F5C26B" />
-                  <Text className="text-white font-bold text-[15px] ml-2">
-                    {scrapMutation.isPending
-                      ? "스크랩 저장 중..."
-                      : "스크랩하고 3분 복습 퀴즈에 추가하기"}
-                  </Text>
-                </Pressable>
+                <Text className="text-[20px] font-black text-[#161514] text-center">
+                  {matchModalData.nickname}님과 서로 공감했어요!
+                </Text>
+                <Text className="text-[14px] text-[#6E6A63] text-center mt-2 leading-5 mwg-pretty">
+                  서로의 일상 카드에 공감을 표시해 1:1 실시간 채팅방이 열렸습니다.
+                </Text>
+                <View className="w-full gap-2.5 mt-5">
+                  <Pressable
+                    onPress={() => {
+                      setMatchModalData(null);
+                      router.push("/(tabs)/profile");
+                    }}
+                    className="min-h-[48px] rounded-2xl bg-[#161514] items-center justify-center flex-row"
+                  >
+                    <Feather name="message-circle" size={16} color="#F5C26B" />
+                    <Text className="text-white text-[14px] font-bold ml-2">
+                      연결 · 1:1 채팅 바로가기
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setMatchModalData(null)}
+                    className="min-h-[44px] rounded-2xl bg-[#FAF8F4] items-center justify-center"
+                  >
+                    <Text className="text-xs font-bold text-[#6E6A63]">
+                      계속 카드 둘러보기
+                    </Text>
+                  </Pressable>
+                </View>
               </>
             )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* Report & Block Safety Modal */}
+      <Modal
+        visible={Boolean(reportModalCard)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setReportModalCard(null)}
+      >
+        <View className="flex-1 bg-black/55 items-center justify-center p-5">
+          <View className="w-full max-w-[440px] rounded-[24px] bg-white p-6 border border-[#E6E3DC]">
+            <Text className="text-[17px] font-extrabold text-[#161514] mb-1">
+              카드 신고 및 작성자 차단
+            </Text>
+            <Text className="text-xs text-[#6E6A63] mb-4">
+              신고된 카드와 작성자는 즉시 내 큐레이션 피드에서 제외됩니다.
+            </Text>
+            {reportModalCard && (
+              <View className="gap-2.5">
+                {[
+                  "스팸·홍보성 게시물",
+                  "부적절한 이미지(NSFW/폭력)",
+                  "불쾌한 내용·사용자 차단",
+                ].map((reason) => (
+                  <Pressable
+                    key={reason}
+                    onPress={() =>
+                      reportMutation.mutate({ card: reportModalCard, reason })
+                    }
+                    className="min-h-[46px] px-4 rounded-xl bg-[#FAF8F4] border border-[#E6E3DC] justify-center"
+                  >
+                    <Text className="text-[14px] font-bold text-[#161514]">
+                      {reason}
+                    </Text>
+                  </Pressable>
+                ))}
+                <Pressable
+                  onPress={() => setReportModalCard(null)}
+                  className="min-h-[44px] mt-1 rounded-xl items-center justify-center"
+                >
+                  <Text className="text-xs font-bold text-[#6E6A63]">취소</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* Zero-Friction Account Switch / Quick Login Modal (Screen 1) */}
+      <Modal
+        visible={loginModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLoginModalVisible(false)}
+      >
+        <View className="flex-1 bg-black/55 items-center justify-center p-5">
+          <View className="w-full max-w-[460px] rounded-[26px] bg-white p-6 border border-[#E6E3DC]">
+            <View className="flex-row items-center justify-between mb-3">
+              <Text className="text-[18px] font-black text-[#161514]">
+                간편 로그인 · 계정 전환
+              </Text>
+              <Pressable
+                onPress={() => setLoginModalVisible(false)}
+                className="min-h-[40px] px-2 items-center justify-center"
+              >
+                <Feather name="x" size={18} color="#6E6A63" />
+              </Pressable>
+            </View>
+            <Text className="text-xs text-[#6E6A63] mb-4 mwg-pretty">
+              가입 설문 없이 1탭으로 계정을 전환해 Free 등급과 활동 포인트 무료 Pro 해금 / 유료 Pro 광고 면제 동작을 즉시 비교할 수 있습니다.
+            </Text>
+            <View className="gap-2.5">
+              {DEMO_USERS.map((u) => {
+                const selected = activeUserId === u.id;
+                return (
+                  <Pressable
+                    key={u.id}
+                    onPress={() => {
+                      setActiveUserId(u.id);
+                      setLoginModalVisible(false);
+                      showToast(`${u.nickname} 계정으로 전환했습니다.`);
+                    }}
+                    className={`min-h-[54px] px-4 py-3 rounded-2xl border flex-row items-center justify-between ${
+                      selected
+                        ? "bg-[#161514] border-[#161514]"
+                        : "bg-[#FAF8F4] border-[#E6E3DC]"
+                    }`}
+                  >
+                    <View>
+                      <Text
+                        className={`text-[14px] font-extrabold ${
+                          selected ? "text-white" : "text-[#161514]"
+                        }`}
+                      >
+                        {u.nickname}
+                      </Text>
+                      <Text
+                        className={`text-xs mt-0.5 ${
+                          selected ? "text-[#F5C26B]" : "text-[#6E6A63]"
+                        }`}
+                      >
+                        {u.badge}
+                      </Text>
+                    </View>
+                    {selected && (
+                      <Feather name="check" size={16} color="#F5C26B" />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
         </View>
       </Modal>
