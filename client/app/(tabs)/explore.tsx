@@ -9,6 +9,7 @@ import {
   Platform,
   NativeSyntheticEvent,
   TextInputKeyPressEventData,
+  useWindowDimensions,
 } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
@@ -31,12 +32,16 @@ export default function ConnectionsChatScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const activeUserId = useActiveUserId();
+  const { width } = useWindowDimensions();
+  const isCompact = width < 560;
 
   const [selectedMatch, setSelectedMatch] = useState<MatchThread | null>(null);
   const [chatDraft, setChatDraft] = useState<string>("");
 
+  const messagesScrollRef = useRef<ScrollView>(null);
   const chatInputRef = useRef<TextInput>(null);
   const lastCompositionEndRef = useRef<number>(0);
+
   useEffect(() => {
     if (Platform.OS !== "web") return;
     const node = chatInputRef.current as unknown as HTMLElement | null;
@@ -165,124 +170,156 @@ export default function ConnectionsChatScreen() {
     }
   };
 
-  const isPro = profile?.plan === "pro";
   const showChatAd = shouldShowAd(profile, "chat_enabled");
 
   return (
     <View className="flex-1 bg-[#09090B]">
-      {/* Dark Glass Header */}
+      {/* Header: "연결" */}
       <View className="bg-[#09090B]/95 border-b border-white/10">
-        <View className="w-full max-w-[560px] self-center pt-10 pb-3.5 px-4 flex-row items-center justify-between">
-          <View>
+        <View className="w-full max-w-[920px] self-center pt-10 pb-3 px-4 flex-row items-center justify-between">
+          <View className="flex-row items-center gap-2.5">
             <Text className="text-[22px] font-black text-white tracking-tight">
-              연결 · 1:1 채팅
+              연결
             </Text>
-            <Text className="text-xs font-semibold text-[#A1A1AA] mt-0.5">
-              상호 공감 매칭 {matches.length}명 · Supabase Realtime 연결됨
-            </Text>
+            <View className="px-2.5 py-0.5 rounded-full glass-pill bg-white/15 border border-white/20">
+              <Text className="text-xs font-extrabold text-white">
+                {matches.length}
+              </Text>
+            </View>
           </View>
-          <Pressable
-            onPress={() => router.push("/(tabs)/profile")}
-            className="w-10 h-10 rounded-full glass-orb bg-white/12 border border-white/20 items-center justify-center"
-          >
-            <Feather name="sliders" size={16} color="#FFFFFF" />
-          </Pressable>
+          <Text className="text-xs font-semibold text-[#A1A1AA]">
+            실시간 대화
+          </Text>
         </View>
       </View>
 
-      <ScrollView
-        className="flex-1"
-        contentContainerStyle={{ paddingBottom: 120 }}
-      >
-        <View className="w-full max-w-[560px] self-center px-4 pt-4">
-          {/* Conditional Slim Chat Ad Banner (PRD 4.5) */}
-          {showChatAd ? (
-            <View className="mb-4 p-3.5 rounded-2xl glass-panel bg-white/[0.06] border border-white/15 flex-row items-center justify-between">
-              <View className="flex-1 mr-3">
-                <Text className="text-xs font-extrabold text-[#F5C26B]">
-                  AD · 1:1 채팅 슬림 배너
-                </Text>
-                <Text className="text-xs text-[#E4E4E7] mt-0.5">
-                  무료 등급 전용 배너입니다. Pro 해금 또는 채팅 광고 OFF 시 즉시 사라집니다.
+      {/* Standard Split Messenger Layout: Left Connections List + Right Chat Room */}
+      <View className="flex-1 flex-row gap-3 w-full max-w-[920px] self-center px-3 pt-3 pb-[96px]">
+        {/* Left Connections List Sidebar */}
+        <View
+          style={{ width: isCompact ? 136 : 260 }}
+          className="rounded-[28px] glass-panel bg-white/[0.06] border border-white/15 overflow-hidden"
+        >
+          <View className="px-3.5 py-3 border-b border-white/10 flex-row items-center justify-between">
+            <Text className="text-xs font-extrabold text-[#A1A1AA] uppercase tracking-wider">
+              연결 목록
+            </Text>
+            <Feather name="users" size={13} color="#A1A1AA" />
+          </View>
+
+          <ScrollView className="flex-1 p-2">
+            {matches.length > 0 ? (
+              matches.map((m) => {
+                const selected = selectedMatch?.id === m.id;
+                return (
+                  <Pressable
+                    key={m.id}
+                    onPress={() => setSelectedMatch(m)}
+                    className={`mb-1.5 p-2.5 rounded-2xl border flex-row items-center ${
+                      selected
+                        ? "glass-pill bg-white/20 border-white/35"
+                        : "bg-transparent border-transparent"
+                    }`}
+                  >
+                    <View className="relative">
+                      <Image
+                        source={{ uri: m.partner_avatar }}
+                        className="w-10 h-10 rounded-full border border-white/25"
+                      />
+                      <View className="w-2.5 h-2.5 rounded-full bg-[#86EFAC] border border-[#121216] absolute bottom-0 right-0" />
+                    </View>
+                    <View className="ml-2.5 flex-1">
+                      <Text
+                        numberOfLines={1}
+                        className="text-[13px] font-extrabold text-white"
+                      >
+                        {m.partner_nickname}
+                      </Text>
+                      {!isCompact && (
+                        <Text
+                          numberOfLines={1}
+                          className="text-xs text-[#A1A1AA] mt-0.5"
+                        >
+                          {m.origin_card_caption || "일상 카드로 연결됨"}
+                        </Text>
+                      )}
+                    </View>
+                  </Pressable>
+                );
+              })
+            ) : (
+              <View className="py-8 px-2 items-center">
+                <Text className="text-xs text-[#A1A1AA] text-center">
+                  연결된 상대가 없습니다
                 </Text>
               </View>
-              <Pressable
-                onPress={() => turnOffChatAdMutation.mutate()}
-                className="min-h-[38px] px-3 rounded-full glass-pill bg-white/15 border border-white/25 justify-center"
-              >
-                <Text className="text-xs font-bold text-white">광고 끄기</Text>
-              </Pressable>
-            </View>
-          ) : (
-            <View className="mb-4 px-3.5 py-2.5 rounded-2xl bg-[#155E4B]/30 border border-[#86EFAC]/30 flex-row items-center">
-              <Feather name="shield" size={13} color="#86EFAC" />
-              <Text className="text-xs font-bold text-[#86EFAC] ml-2">
-                {isPro
-                  ? "Lensi Pro 혜택으로 채팅 광고가 100% 면제되었습니다."
-                  : "채팅 광고가 OFF 상태입니다."}
-              </Text>
-            </View>
-          )}
-
-          {/* Horizontal Match Avatar Strip */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            className="mb-4"
-          >
-            {matches.map((m) => {
-              const selected = selectedMatch?.id === m.id;
-              return (
-                <Pressable
-                  key={m.id}
-                  onPress={() => setSelectedMatch(m)}
-                  className={`mr-2.5 p-3 rounded-2xl border flex-row items-center ${
-                    selected
-                      ? "glass-pill bg-white/20 border-white/40"
-                      : "bg-white/[0.06] border-white/15"
-                  }`}
-                >
-                  <Image
-                    source={{ uri: m.partner_avatar }}
-                    className="w-11 h-11 rounded-full border border-white/25"
-                  />
-                  <View className="ml-2.5">
-                    <Text className="text-[14px] font-extrabold text-white">
-                      {m.partner_nickname}
-                    </Text>
-                    <Text className="text-xs text-[#FF3B5C] font-semibold">
-                      상호 공감 매칭
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
+            )}
           </ScrollView>
+        </View>
 
+        {/* Right Active Chat Pane */}
+        <View className="flex-1 rounded-[28px] glass-panel bg-white/[0.06] border border-white/15 overflow-hidden">
           {selectedMatch ? (
-            <View className="rounded-[28px] glass-panel bg-white/[0.06] border border-white/15 overflow-hidden">
-              {selectedMatch.origin_card_image && (
-                <View className="p-3.5 bg-white/[0.05] border-b border-white/10 flex-row items-center">
+            <View className="flex-1">
+              {/* Partner Chat Top Bar */}
+              <View className="px-4 py-3 bg-white/[0.05] border-b border-white/10 flex-row items-center justify-between">
+                <View className="flex-row items-center flex-1 mr-2">
                   <Image
-                    source={{ uri: selectedMatch.origin_card_image }}
-                    className="w-12 h-12 rounded-xl"
+                    source={{ uri: selectedMatch.partner_avatar }}
+                    className="w-10 h-10 rounded-full border border-white/25"
                   />
                   <View className="ml-3 flex-1">
-                    <Text className="text-xs font-bold text-[#93C5FD]">
-                      연결이 시작된 일상 카드
+                    <Text
+                      numberOfLines={1}
+                      className="text-[15px] font-extrabold text-white"
+                    >
+                      {selectedMatch.partner_nickname}
                     </Text>
                     <Text
                       numberOfLines={1}
-                      className="text-xs font-semibold text-white mt-0.5"
+                      className="text-xs text-[#93C5FD] mt-0.5"
                     >
                       {selectedMatch.origin_card_caption ||
-                        "서로 공감을 표시해 연결되었어요"}
+                        "상호 공감으로 연결됨"}
                     </Text>
                   </View>
                 </View>
+
+                {selectedMatch.origin_card_image && (
+                  <Image
+                    source={{ uri: selectedMatch.origin_card_image }}
+                    className="w-10 h-10 rounded-xl border border-white/20"
+                  />
+                )}
+              </View>
+
+              {/* Conditional Slim Chat Ad Pill */}
+              {showChatAd && (
+                <View className="px-4 py-2 bg-white/[0.04] border-b border-white/10 flex-row items-center justify-between">
+                  <Text
+                    numberOfLines={1}
+                    className="text-xs text-[#F5C26B] font-semibold flex-1 mr-2"
+                  >
+                    AD · 무료 등급 배너 (Pro 시 자동 면제)
+                  </Text>
+                  <Pressable
+                    onPress={() => turnOffChatAdMutation.mutate()}
+                    className="px-2.5 py-1 rounded-full glass-pill bg-white/10 border border-white/20"
+                  >
+                    <Text className="text-xs font-bold text-white">끄기</Text>
+                  </Pressable>
+                </View>
               )}
 
-              <View className="p-4 gap-2.5 min-h-[280px]">
+              {/* Scrollable Message Bubbles */}
+              <ScrollView
+                ref={messagesScrollRef}
+                onContentSizeChange={() =>
+                  messagesScrollRef.current?.scrollToEnd({ animated: true })
+                }
+                className="flex-1"
+                contentContainerStyle={{ padding: 16, gap: 10 }}
+              >
                 {messages.map((msg) => {
                   const isMine = msg.sender_id === activeUserId;
                   return (
@@ -291,7 +328,7 @@ export default function ConnectionsChatScreen() {
                       className={`max-w-[82%] px-3.5 py-2.5 rounded-2xl ${
                         isMine
                           ? "self-end bg-[#FF3B5C]"
-                          : "self-start bg-white/10 border border-white/15"
+                          : "self-start bg-white/12 border border-white/15"
                       }`}
                     >
                       <Text className="text-[14px] leading-5 text-white">
@@ -300,17 +337,18 @@ export default function ConnectionsChatScreen() {
                     </View>
                   );
                 })}
-              </View>
+              </ScrollView>
 
+              {/* Bottom Chat Composer */}
               <View className="p-3 border-t border-white/10 flex-row items-center gap-2 bg-black/35">
                 <TextInput
                   ref={chatInputRef}
                   value={chatDraft}
                   onChangeText={setChatDraft}
                   onKeyPress={handleChatKeyPress}
-                  placeholder="매칭된 상대에게 메시지 보내기..."
+                  placeholder="메시지 입력..."
                   placeholderTextColor="#71717A"
-                  className="flex-1 min-h-[44px] px-3.5 py-2 rounded-full bg-white/[0.08] border border-white/15 text-[14px] text-white"
+                  className="flex-1 min-h-[44px] px-4 py-2 rounded-full bg-white/[0.08] border border-white/15 text-[14px] text-white"
                 />
                 <Pressable
                   onPress={() => sendMessageMutation.mutate()}
@@ -322,15 +360,15 @@ export default function ConnectionsChatScreen() {
               </View>
             </View>
           ) : (
-            <View className="p-8 rounded-[28px] glass-panel bg-white/[0.06] border border-white/15 items-center">
+            <View className="flex-1 p-6 items-center justify-center">
               <View className="w-14 h-14 rounded-full glass-orb bg-white/12 items-center justify-center mb-3">
                 <Feather name="heart" size={22} color="#FF3B5C" />
               </View>
-              <Text className="text-[17px] font-bold text-white">
+              <Text className="text-[16px] font-bold text-white text-center">
                 아직 연결된 대화가 없어요
               </Text>
               <Text className="text-xs text-[#A1A1AA] mt-1.5 text-center leading-5 mwg-pretty">
-                오늘 탭에서 마음에 드는 일상 카드에 하트를 보내보세요. 서로 공감하면 1:1 채팅방이 열립니다.
+                오늘 탭에서 마음에 드는 일상 카드에 하트를 보내보세요.
               </Text>
               <Pressable
                 onPress={() => router.push("/(tabs)")}
@@ -343,7 +381,7 @@ export default function ConnectionsChatScreen() {
             </View>
           )}
         </View>
-      </ScrollView>
+      </View>
     </View>
   );
 }
