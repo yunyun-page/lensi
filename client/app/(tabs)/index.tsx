@@ -20,7 +20,6 @@ import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import {
   CurationCard,
-  DEMO_USERS,
   EmojiKey,
   InteractionMode,
   fetchDailyCurationCards,
@@ -29,7 +28,6 @@ import {
   recordCardSwipeAction,
   reportAndBlockCard,
   resetDemoSwipes,
-  setActiveUserId,
   shouldShowAd,
   updateMvpProfile,
   useActiveUserId,
@@ -88,7 +86,6 @@ export default function TodayCurationScreen() {
 
   const [dismissedDeckIds, setDismissedDeckIds] = useState<string[]>([]);
   const [showDetailDrawer, setShowDetailDrawer] = useState<boolean>(false);
-  const [loginModalVisible, setLoginModalVisible] = useState<boolean>(false);
   const [reportModalCard, setReportModalCard] = useState<CurationCard | null>(
     null
   );
@@ -447,8 +444,6 @@ export default function TodayCurationScreen() {
       : "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1080&auto=format&fit=crop&q=80"
     : "";
 
-  const progressBars = deckItems.slice(0, 7);
-
   return (
     <View className="flex-1 bg-[#09090B]">
       {/* Floating Glass Toast */}
@@ -522,68 +517,13 @@ export default function TodayCurationScreen() {
                     resizeMode="cover"
                   />
 
-                  {/* Top Gradient Overlay */}
-                  <LinearGradient
-                    colors={[
-                      "rgba(9,9,11,0.78)",
-                      "rgba(9,9,11,0.28)",
-                      "transparent",
-                    ]}
-                    locations={[0, 0.55, 1]}
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      paddingTop: 16,
-                      paddingHorizontal: 16,
-                      paddingBottom: 42,
-                      zIndex: 15,
-                    }}
-                  >
-                    {/* Top Row: Filter/Settings Orb | "For you" Pill | Boost/Account Orb */}
-                    <View className="flex-row items-center justify-between">
-                      <Pressable
-                        onPress={() => router.push("/(tabs)/profile")}
-                        className="w-11 h-11 rounded-full glass-orb bg-white/15 border border-white/25 items-center justify-center"
-                      >
-                        <Feather name="sliders" size={18} color="#FFFFFF" />
-                      </Pressable>
-
-                      <View className="px-4 py-2 rounded-full glass-pill bg-white/15 border border-white/30">
-                        <Text className="text-[13px] font-bold text-white tracking-tight">
-                          For you · 오늘
-                        </Text>
-                      </View>
-
-                      <Pressable
-                        onPress={() => setLoginModalVisible(true)}
-                        className="w-11 h-11 rounded-full glass-orb bg-white/15 border border-white/25 items-center justify-center"
-                      >
-                        <Feather name="zap" size={18} color="#E879F9" />
-                      </Pressable>
-                    </View>
-
-                    {/* Story / Deck Progress Dashes */}
-                    <View className="flex-row items-center justify-center gap-1.5 mt-3">
-                      {progressBars.map((item, idx) => (
-                        <View
-                          key={item.id}
-                          className={`h-1 rounded-full ${
-                            idx === 0 ? "w-6 bg-white" : "w-3.5 bg-white/30"
-                          }`}
-                        />
-                      ))}
-                    </View>
-                  </LinearGradient>
-
                   {/* Live LIKE / PASS Glass Stamps */}
                   <Animated.View
                     pointerEvents="none"
                     style={{
                       opacity: activeStamp === "like" ? 1 : likeStampOpacity,
                       position: "absolute",
-                      top: 108,
+                      top: 32,
                       left: 24,
                       zIndex: 30,
                       transform: [{ rotate: "-10deg" }],
@@ -602,7 +542,7 @@ export default function TodayCurationScreen() {
                     style={{
                       opacity: activeStamp === "pass" ? 1 : passStampOpacity,
                       position: "absolute",
-                      top: 108,
+                      top: 32,
                       right: 24,
                       zIndex: 30,
                       transform: [{ rotate: "10deg" }],
@@ -996,62 +936,6 @@ export default function TodayCurationScreen() {
                 </Pressable>
               </View>
             )}
-          </View>
-        </View>
-      </Modal>
-
-      {/* Quick Account Switch Dark Glass Modal */}
-      <Modal
-        visible={loginModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setLoginModalVisible(false)}
-      >
-        <View className="flex-1 bg-black/75 items-center justify-center p-5">
-          <View className="w-full max-w-[420px] rounded-[28px] glass-panel bg-[#141418]/95 p-6 border border-white/20">
-            <View className="flex-row items-center justify-between mb-3">
-              <Text className="text-[18px] font-black text-white">
-                계정 전환 · 등급 테스트
-              </Text>
-              <Pressable
-                onPress={() => setLoginModalVisible(false)}
-                className="min-h-[40px] px-2 items-center justify-center"
-              >
-                <Feather name="x" size={18} color="#A1A1AA" />
-              </Pressable>
-            </View>
-            <View className="gap-2.5">
-              {DEMO_USERS.map((u) => {
-                const selected = activeUserId === u.id;
-                return (
-                  <Pressable
-                    key={u.id}
-                    onPress={() => {
-                      setActiveUserId(u.id);
-                      setLoginModalVisible(false);
-                      showToast(`${u.nickname} 계정으로 전환했습니다.`);
-                    }}
-                    className={`min-h-[54px] px-4 py-3 rounded-2xl border flex-row items-center justify-between ${
-                      selected
-                        ? "bg-[#FF3B5C]/20 border-[#FF3B5C]"
-                        : "bg-white/10 border-white/15"
-                    }`}
-                  >
-                    <View>
-                      <Text className="text-[14px] font-extrabold text-white">
-                        {u.nickname}
-                      </Text>
-                      <Text className="text-xs mt-0.5 text-[#A1A1AA]">
-                        {u.badge}
-                      </Text>
-                    </View>
-                    {selected && (
-                      <Feather name="check" size={16} color="#FF3B5C" />
-                    )}
-                  </Pressable>
-                );
-              })}
-            </View>
           </View>
         </View>
       </Modal>
