@@ -35,12 +35,20 @@ interface PhotoCardProps {
   post: FeedPost;
   onScrapWord: (word: string, sentence: string, post: FeedPost) => void;
   isBelowFold?: boolean;
+  noBottomMargin?: boolean;
+  matchBadge?: {
+    score: number;
+    reason: string;
+    sourceLabel: string;
+  };
 }
 
 export const PhotoCard: React.FC<PhotoCardProps> = ({
   post,
   onScrapWord,
   isBelowFold = false,
+  noBottomMargin = false,
+  matchBadge,
 }) => {
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [isSlowAudio, setIsSlowAudio] = useState(false);
@@ -210,7 +218,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
 
   return (
     <View
-      className={`mb-7 rounded-[24px] bg-white border border-[#E6E3DC] overflow-hidden shadow-sm ${
+      className={`${noBottomMargin ? "mb-0" : "mb-7"} rounded-[24px] bg-white border border-[#E6E3DC] overflow-hidden shadow-sm ${
         isBelowFold ? "mwg-deferred-card" : ""
       }`}
     >
@@ -269,6 +277,16 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
         </View>
       </View>
 
+      {/* Algorithm Match Reason Sub-bar */}
+      {matchBadge && (
+        <View className="px-5 py-2.5 bg-[#FAF8F4] border-b border-[#F1EFE9] flex-row items-center">
+          <Feather name="sliders" size={12} color="#C25E00" />
+          <Text className="text-xs font-semibold text-[#6E6A63] ml-2 flex-1">
+            {matchBadge.reason}
+          </Text>
+        </View>
+      )}
+
       {/* Editorial Photo Stage with Bottom Gradient Scrim */}
       <View className="relative w-full h-[340px] bg-[#161514]">
         <Image
@@ -276,6 +294,16 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
           className="w-full h-full"
           resizeMode="cover"
         />
+
+        {/* Algorithm Match Floating Pill */}
+        {matchBadge && (
+          <View className="absolute top-4 left-4 bg-[#161514]/85 px-3.5 py-1.5 rounded-full border border-[#F5C26B]/40 flex-row items-center">
+            <Feather name="compass" size={12} color="#F5C26B" />
+            <Text className="text-xs font-extrabold text-[#F5C26B] ml-1.5">
+              알고리즘 매칭 {matchBadge.score}% · {matchBadge.sourceLabel}
+            </Text>
+          </View>
+        )}
 
         {/* Privacy Verified Glass Pill */}
         <View className="absolute top-4 right-4 bg-black/55 px-3 py-1.5 rounded-full border border-white/15 flex-row items-center">
