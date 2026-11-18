@@ -36,16 +36,6 @@ import {
   useActiveUserId,
 } from "../../lib/lensiMvpApi";
 
-const INTERACTION_MODES: {
-  key: InteractionMode;
-  label: string;
-  icon: React.ComponentProps<typeof Feather>["name"];
-}[] = [
-  { key: "both", label: "둘 다", icon: "sliders" },
-  { key: "swipe", label: "스와이프", icon: "move" },
-  { key: "button", label: "버튼", icon: "mouse-pointer" },
-];
-
 const EMOJI_OPTIONS: { key: EmojiKey; emoji: string; label: string }[] = [
   { key: "heart", emoji: "❤️", label: "공감" },
   { key: "fire", emoji: "🔥", label: "열정" },
@@ -111,7 +101,6 @@ export default function TodayCurationScreen() {
 
   const [commentText, setCommentText] = useState<string>("");
   const [activeStamp, setActiveStamp] = useState<"like" | "pass" | null>(null);
-  const [sessionSwipes, setSessionSwipes] = useState<number>(0);
   const [localReactions, setLocalReactions] = useState<
     Record<string, Record<EmojiKey, number>>
   >({});
@@ -171,22 +160,6 @@ export default function TodayCurationScreen() {
   const buttonEnabled =
     interactionMode === "both" || interactionMode === "button";
 
-  const interactionModeMutation = useMutation({
-    mutationFn: async (nextMode: InteractionMode) => {
-      if (!profile) throw new Error("프로필 로딩 중");
-      return updateMvpProfile(activeUserId, {
-        preferences: {
-          ...profile.preferences,
-          interaction_mode: nextMode,
-        },
-      });
-    },
-    onSuccess: (updated) => {
-      queryClient.setQueryData(["mvpProfile", activeUserId], updated);
-      Haptics.selectionAsync().catch(() => {});
-    },
-  });
-
   const toggleFeedAdsMutation = useMutation({
     mutationFn: async () => {
       if (!profile) throw new Error("프로필 로딩 중");
@@ -217,7 +190,6 @@ export default function TodayCurationScreen() {
       comment?: string;
     }) => recordCardSwipeAction(activeUserId, card.id, action, comment),
     onSuccess: (res, vars) => {
-      setSessionSwipes((n) => n + 1);
       setCommentText("");
       queryClient.invalidateQueries({ queryKey: ["mvpProfile", activeUserId] });
       queryClient.invalidateQueries({
@@ -439,9 +411,6 @@ export default function TodayCurationScreen() {
     extrapolate: "clamp",
   });
 
-  const isPro = profile?.plan === "pro";
-  const dailyLimit = profile?.preferences?.daily_limit ?? 10;
-
   return (
     <View className="flex-1 bg-[#F6F4EF]">
       {/* Floating Toast */}
@@ -464,69 +433,24 @@ export default function TodayCurationScreen() {
         </View>
       )}
 
-      {/* Compact Sticky Header (No category filter navbar) */}
+      {/* Minimal Sticky Header */}
       <View className="bg-white border-b border-[#E6E3DC]">
-        <View className="w-full max-w-[680px] self-center pt-10 pb-3 px-4 flex-row items-center justify-between flex-wrap gap-2">
-          <View className="flex-row items-center">
+        <View className="w-full max-w-[680px] self-center pt-10 pb-3 px-4 flex-row items-center justify-between">
+          <Pressable onPress={() => setLoginModalVisible(true)}>
             <Text className="text-[24px] font-black text-[#161514] tracking-tighter">
               Lensi
             </Text>
-            <Pressable
-              onPress={() => setLoginModalVisible(true)}
-              className={`ml-2 px-2.5 py-1 rounded-full flex-row items-center ${
-                isPro
-                  ? "bg-[#161514]"
-                  : "bg-[#FAF8F4] border border-[#E6E3DC]"
-              }`}
-            >
-              <Feather
-                name={isPro ? "award" : "clock"}
-                size={11}
-                color={isPro ? "#F5C26B" : "#C25E00"}
-              />
-              <Text
-                className={`text-xs font-extrabold ml-1 ${
-                  isPro ? "text-[#F5C26B]" : "text-[#161514]"
-                }`}
-              >
-                {isPro
-                  ? profile?.pro_source === "activity"
-                    ? "PRO · 활동무료"
-                    : "PRO · 광고면제"
-                  : `FREE · ${dailyLimit}장/일`}
-              </Text>
-            </Pressable>
-          </View>
+          </Pressable>
 
-          <View className="flex-row items-center gap-2 flex-wrap">
-            <View className="flex-row bg-[#F6F4EF] p-1 rounded-xl border border-[#E6E3DC]">
-              {INTERACTION_MODES.map((m) => {
-                const active = interactionMode === m.key;
-                return (
-                  <Pressable
-                    key={m.key}
-                    onPress={() => interactionModeMutation.mutate(m.key)}
-                    className={`min-h-[38px] px-2.5 rounded-lg flex-row items-center justify-center ${
-                      active ? "bg-[#161514]" : "bg-transparent"
-                    }`}
-                  >
-                    <Feather
-                      name={m.icon}
-                      size={12}
-                      color={active ? "#F5C26B" : "#6E6A63"}
-                    />
-                    <Text
-                      className={`text-xs font-bold ml-1 ${
-                        active ? "text-white" : "text-[#6E6A63]"
-                      }`}
-                    >
-                      {m.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
+          <Pressable
+            onPress={() => router.push("/(tabs)/profile")}
+            className="min-h-[42px] px-3 rounded-xl bg-[#FAF8F4] border border-[#E6E3DC] flex-row items-center justify-center"
+          >
+            <Feather name="sliders" size={14} color="#161514" />
+            <Text className="text-xs font-bold text-[#161514] ml-1.5">
+              설정
+            </Text>
+          </Pressable>
         </View>
       </View>
 
@@ -554,20 +478,6 @@ export default function TodayCurationScreen() {
               </Pressable>
             </View>
           )}
-
-          {/* Compact Quota Status Line */}
-          <View className="flex-row items-center justify-between mb-3 px-1">
-            <Text className="text-xs font-bold text-[#6E6A63]">
-              남은 덱 카드 {deckItems.length}장 (일일 한도{" "}
-              {isPro && dailyLimit > 20 ? "무제한" : `${dailyLimit}장`}) ·{" "}
-              {sessionSwipes}건 완료
-            </Text>
-            <Pressable onPress={() => setLoginModalVisible(true)}>
-              <Text className="text-xs font-bold text-[#C25E00]">
-                {profile?.nickname || "지훈 · 성수"} · 전환
-              </Text>
-            </Pressable>
-          </View>
 
           {/* Unified Single-Slot Card Deck */}
           {isLoading ? (
