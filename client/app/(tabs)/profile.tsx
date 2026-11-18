@@ -1,51 +1,38 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   View,
   Text,
   ScrollView,
   Pressable,
   Image,
-  TextInput,
   Modal,
   Switch,
-  Platform,
-  NativeSyntheticEvent,
-  TextInputKeyPressEventData,
 } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { Feather } from "@expo/vector-icons";
 import {
   CardVisibility,
-  ChatMessage,
   DEMO_USERS,
   InteractionMode,
   LensiPreferences,
-  MatchThread,
   claimFreeProByActivity,
-  fetchMatchMessages,
   fetchMvpProfile,
   fetchMyArchiveAndScores,
-  fetchUserMatches,
-  sendMatchChatMessage,
   setActiveUserId,
-  shouldShowAd,
   switchToFreePlan,
   updateMvpProfile,
   upgradeToPaidPro,
   useActiveUserId,
 } from "../../lib/lensiMvpApi";
-import { supabase } from "../../lib/supabase";
 
-type SubTab = "chat" | "archive" | "settings";
+type SettingsSubTab = "preferences" | "archive";
 
-export default function ConnectionsArchiveSettingsScreen() {
+export default function SettingsAndArchiveScreen() {
   const queryClient = useQueryClient();
   const activeUserId = useActiveUserId();
 
-  const [subTab, setSubTab] = useState<SubTab>("settings");
-  const [selectedMatch, setSelectedMatch] = useState<MatchThread | null>(null);
-  const [chatDraft, setChatDraft] = useState<string>("");
+  const [subTab, setSubTab] = useState<SettingsSubTab>("preferences");
   const [archiveFilter, setArchiveFilter] = useState<
     "all" | "active" | "expired"
   >("all");
@@ -57,98 +44,14 @@ export default function ConnectionsArchiveSettingsScreen() {
     setTimeout(() => setToastMsg(null), 3000);
   };
 
-  const chatInputRef = useRef<TextInput>(null);
-  const lastCompositionEndRef = useRef<number>(0);
-  useEffect(() => {
-    if (Platform.OS !== "web") return;
-    const node = chatInputRef.current as unknown as HTMLElement | null;
-    if (!node || typeof node.addEventListener !== "function") return;
-    const onCompositionEnd = () => {
-      lastCompositionEndRef.current = Date.now();
-    };
-    node.addEventListener("compositionend", onCompositionEnd);
-    return () => node.removeEventListener("compositionend", onCompositionEnd);
-  }, [selectedMatch?.id, subTab]);
-
   const { data: profile } = useQuery({
     queryKey: ["mvpProfile", activeUserId],
     queryFn: () => fetchMvpProfile(activeUserId),
   });
 
-  const { data: matches = [] } = useQuery({
-    queryKey: ["userMatches", activeUserId],
-    queryFn: () => fetchUserMatches(activeUserId),
-  });
-
-  useEffect(() => {
-    if (matches.length > 0 && !selectedMatch) {
-      setSelectedMatch(matches[0]);
-    } else if (
-      matches.length > 0 &&
-      selectedMatch &&
-      !matches.some((m) => m.id === selectedMatch.id)
-    ) {
-      setSelectedMatch(matches[0]);
-    } else if (matches.length === 0) {
-      setSelectedMatch(null);
-    }
-  }, [matches, activeUserId]);
-
-  const { data: messages = [] } = useQuery({
-    queryKey: ["matchMessages", selectedMatch?.id],
-    queryFn: () =>
-      selectedMatch ? fetchMatchMessages(selectedMatch.id) : Promise.resolve([]),
-    enabled: Boolean(selectedMatch?.id),
-  });
-
-  useEffect(() => {
-    if (!selectedMatch?.id) return;
-    const matchId = selectedMatch.id;
-    const channel = supabase
-      .channel(`room-messages-${matchId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "messages",
-          filter: `match_id=eq.${matchId}`,
-        },
-        (payload) => {
-          const incoming = payload.new as ChatMessage;
-          queryClient.setQueryData<ChatMessage[]>(
-            ["matchMessages", matchId],
-            (prev = []) => {
-              if (prev.some((m) => m.id === incoming.id)) return prev;
-              return [...prev, incoming];
-            }
-          );
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [selectedMatch?.id]);
-
   const { data: archiveData } = useQuery({
     queryKey: ["myArchive", activeUserId],
     queryFn: () => fetchMyArchiveAndScores(activeUserId),
-  });
-
-  const sendMessageMutation = useMutation({
-    mutationFn: () => {
-      if (!selectedMatch) throw new Error("채팅 상대를 선택해 주세요.");
-      return sendMatchChatMessage(selectedMatch.id, activeUserId, chatDraft);
-    },
-    onSuccess: (msg) => {
-      setChatDraft("");
-      queryClient.setQueryData<ChatMessage[]>(
-        ["matchMessages", msg.match_id],
-        (prev = []) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg])
-      );
-    },
   });
 
   const prefsMutation = useMutation({
@@ -164,7 +67,6 @@ export default function ConnectionsArchiveSettingsScreen() {
   });
 
   const isPro = profile?.plan === "pro";
-  const showChatAd = shouldShowAd(profile, "chat_enabled");
   const activityPoints = profile?.activity_points ?? 245;
   const progressPct = Math.min(100, Math.round((activityPoints / 300) * 100));
 
@@ -200,27 +102,6 @@ export default function ConnectionsArchiveSettingsScreen() {
     return all;
   }, [archiveData?.cards, archiveFilter]);
 
-  const handleChatKeyPress = (
-    e: NativeSyntheticEvent<TextInputKeyPressEventData>
-  ) => {
-    const native = e.nativeEvent as TextInputKeyPressEventData & {
-      isComposing?: boolean;
-      keyCode?: number;
-    };
-    if (native.key !== "Enter") return;
-    if (
-      native.isComposing ||
-      native.keyCode === 229 ||
-      Date.now() - lastCompositionEndRef.current < 50
-    ) {
-      return;
-    }
-    e.preventDefault?.();
-    if (chatDraft.trim() && !sendMessageMutation.isPending) {
-      sendMessageMutation.mutate();
-    }
-  };
-
   return (
     <View className="flex-1 bg-[#09090B]">
       {toastMsg && (
@@ -234,9 +115,9 @@ export default function ConnectionsArchiveSettingsScreen() {
         </View>
       )}
 
-      {/* Dark Glass Header + 3 Sub-Tabs */}
+      {/* Dark Glass Header */}
       <View className="bg-[#09090B]/95 border-b border-white/10">
-        <View className="w-full max-w-[540px] self-center pt-10 pb-3 px-4">
+        <View className="w-full max-w-[560px] self-center pt-10 pb-3 px-4">
           <View className="flex-row items-center justify-between mb-3 flex-wrap gap-2">
             <View className="flex-row items-center">
               <Image
@@ -269,7 +150,7 @@ export default function ConnectionsArchiveSettingsScreen() {
                   </View>
                 </View>
                 <Text className="text-xs text-[#A1A1AA] mt-0.5">
-                  연속 {profile?.streak_days ?? 5}일 기록 중
+                  환경설정 · 광고 ON/OFF · 내 보관함
                 </Text>
               </View>
             </View>
@@ -288,19 +169,14 @@ export default function ConnectionsArchiveSettingsScreen() {
           <View className="flex-row bg-white/[0.06] p-1 rounded-full border border-white/15">
             {[
               {
-                key: "chat" as SubTab,
-                label: `1:1 채팅 (${matches.length})`,
-                icon: "message-circle" as const,
+                key: "preferences" as SettingsSubTab,
+                label: "환경설정 · 광고 · 등급",
+                icon: "sliders" as const,
               },
               {
-                key: "archive" as SubTab,
+                key: "archive" as SettingsSubTab,
                 label: `내 보관함 (${archiveData?.cards?.length || 0})`,
                 icon: "archive" as const,
-              },
-              {
-                key: "settings" as SubTab,
-                label: "포인트 · 설정",
-                icon: "sliders" as const,
               },
             ].map((t) => {
               const active = subTab === t.key;
@@ -337,148 +213,351 @@ export default function ConnectionsArchiveSettingsScreen() {
         className="flex-1"
         contentContainerStyle={{ paddingBottom: 120 }}
       >
-        <View className="w-full max-w-[540px] self-center px-4 pt-4">
-          {/* ================= SUBTAB 1: 1:1 REALTIME CHAT ================= */}
-          {subTab === "chat" && (
-            <View>
-              {showChatAd ? (
-                <View className="mb-3.5 p-3.5 rounded-2xl glass-panel bg-white/[0.06] border border-white/15 flex-row items-center justify-between">
-                  <View className="flex-1 mr-3">
-                    <Text className="text-xs font-extrabold text-[#F5C26B]">
-                      AD · 1:1 채팅 슬림 배너
+        <View className="w-full max-w-[560px] self-center px-4 pt-4">
+          {subTab === "preferences" && profile && (
+            <View className="gap-4">
+              {/* Interaction Mode, Daily Limit, TTL, Visibility */}
+              <View className="p-4 rounded-[28px] glass-panel bg-white/[0.06] border border-white/15">
+                <Text className="text-[16px] font-extrabold text-white mb-3">
+                  피드 조작 방식 & 큐레이션 설정
+                </Text>
+
+                <Text className="text-xs font-bold text-[#A1A1AA] mb-1.5">
+                  카드 조작 방식 (스와이프 / 버튼)
+                </Text>
+                <View className="flex-row gap-2 mb-4">
+                  {(
+                    [
+                      { key: "both", label: "둘 다" },
+                      { key: "swipe", label: "스와이프 전용" },
+                      { key: "button", label: "버튼 전용" },
+                    ] as { key: InteractionMode; label: string }[]
+                  ).map((opt) => {
+                    const active =
+                      profile.preferences.interaction_mode === opt.key;
+                    return (
+                      <Pressable
+                        key={opt.key}
+                        onPress={() =>
+                          updatePrefField("interaction_mode", opt.key)
+                        }
+                        className={`flex-1 min-h-[42px] px-2 rounded-full border items-center justify-center ${
+                          active
+                            ? "bg-[#FF3B5C] border-[#FF3B5C]"
+                            : "bg-white/[0.06] border-white/15"
+                        }`}
+                      >
+                        <Text className="text-xs font-bold text-white">
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <Text className="text-xs font-bold text-[#A1A1AA] mb-1.5">
+                  일일 큐레이션 노출 한도 (Free 최대 10장 · Pro 20장/무제한)
+                </Text>
+                <View className="flex-row flex-wrap gap-2 mb-4">
+                  {[
+                    { limit: 5, label: "5장", proOnly: false },
+                    { limit: 10, label: "10장", proOnly: false },
+                    { limit: 20, label: "20장 (Pro)", proOnly: true },
+                    { limit: 100, label: "무제한 (Pro)", proOnly: true },
+                  ].map((opt) => {
+                    const locked = opt.proOnly && !isPro;
+                    const active =
+                      profile.preferences.daily_limit === opt.limit;
+                    return (
+                      <Pressable
+                        key={opt.limit}
+                        onPress={() =>
+                          locked
+                            ? setPaywallVisible(true)
+                            : updatePrefField("daily_limit", opt.limit)
+                        }
+                        className={`min-h-[42px] px-3.5 rounded-full border flex-row items-center justify-center ${
+                          active
+                            ? "glass-pill bg-white/25 border-white/40"
+                            : locked
+                            ? "bg-white/[0.03] border-white/10 opacity-70"
+                            : "bg-white/[0.06] border-white/15"
+                        }`}
+                      >
+                        {locked && (
+                          <Feather name="lock" size={11} color="#F5C26B" />
+                        )}
+                        <Text
+                          className={`text-xs font-bold ${
+                            locked ? "ml-1" : ""
+                          } text-white`}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <Text className="text-xs font-bold text-[#A1A1AA] mb-1.5">
+                  기본 삭제 시간 & 공개 범위
+                </Text>
+                <View className="flex-row flex-wrap gap-2 mb-3.5">
+                  {[6, 12, 24, 48, 72].map((h) => {
+                    const locked = h > 24 && !isPro;
+                    const active = profile.preferences.default_ttl_hours === h;
+                    return (
+                      <Pressable
+                        key={h}
+                        onPress={() =>
+                          locked
+                            ? setPaywallVisible(true)
+                            : updatePrefField("default_ttl_hours", h)
+                        }
+                        className={`min-h-[40px] px-3 rounded-full border flex-row items-center ${
+                          active
+                            ? "glass-pill bg-white/25 border-white/40"
+                            : "bg-white/[0.06] border-white/15"
+                        }`}
+                      >
+                        {locked && (
+                          <Feather name="lock" size={11} color="#F5C26B" />
+                        )}
+                        <Text
+                          className={`text-xs font-bold ${
+                            locked ? "ml-1" : ""
+                          } text-white`}
+                        >
+                          {h}h
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <View className="flex-row flex-wrap gap-2 mb-3.5">
+                  {(
+                    [
+                      { key: "public", label: "전체 공개", proOnly: false },
+                      { key: "private", label: "나만 보기", proOnly: false },
+                      { key: "group", label: "태그 그룹 (Pro)", proOnly: true },
+                      {
+                        key: "connections",
+                        label: "연결 친구 (Pro)",
+                        proOnly: true,
+                      },
+                    ] as {
+                      key: CardVisibility;
+                      label: string;
+                      proOnly: boolean;
+                    }[]
+                  ).map((v) => {
+                    const locked = v.proOnly && !isPro;
+                    const active =
+                      profile.preferences.default_visibility === v.key;
+                    return (
+                      <Pressable
+                        key={v.key}
+                        onPress={() =>
+                          locked
+                            ? setPaywallVisible(true)
+                            : updatePrefField("default_visibility", v.key)
+                        }
+                        className={`min-h-[40px] px-3 rounded-full border flex-row items-center ${
+                          active
+                            ? "glass-pill bg-white/25 border-white/40"
+                            : "bg-white/[0.06] border-white/15"
+                        }`}
+                      >
+                        {locked && (
+                          <Feather name="lock" size={11} color="#F5C26B" />
+                        )}
+                        <Text
+                          className={`text-xs font-bold ${
+                            locked ? "ml-1" : ""
+                          } text-white`}
+                        >
+                          {v.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <View className="pt-3 border-t border-white/10 flex-row items-center justify-between">
+                  <View>
+                    <Text className="text-[14px] font-bold text-white">
+                      AI 이미지 자동 태그 추천
                     </Text>
-                    <Text className="text-xs text-[#E4E4E7] mt-0.5">
-                      무료 등급 전용 배너입니다. Pro 해금 또는 광고 OFF 시 즉시 사라집니다.
+                    <Text className="text-xs text-[#A1A1AA]">
+                      업로드 시 공식 20개 태그 중 1~3개 자동 추천
                     </Text>
                   </View>
-                  <Pressable
-                    onPress={() => updateAdSlot("chat_enabled", false)}
-                    className="min-h-[38px] px-3 rounded-full glass-pill bg-white/15 border border-white/25 justify-center"
-                  >
-                    <Text className="text-xs font-bold text-white">광고 끄기</Text>
-                  </Pressable>
+                  <Switch
+                    value={profile.preferences.auto_tag}
+                    onValueChange={(val) => updatePrefField("auto_tag", val)}
+                    trackColor={{ false: "#3F3F46", true: "#155E4B" }}
+                    thumbColor="#FFFFFF"
+                  />
                 </View>
-              ) : (
-                <View className="mb-3.5 px-3.5 py-2.5 rounded-2xl bg-[#155E4B]/30 border border-[#86EFAC]/30 flex-row items-center">
-                  <Feather name="shield" size={13} color="#86EFAC" />
-                  <Text className="text-xs font-bold text-[#86EFAC] ml-2">
-                    {isPro
-                      ? "Lensi Pro 혜택으로 채팅 광고가 100% 면제되었습니다."
-                      : "채팅 광고가 OFF 상태입니다."}
+              </View>
+
+              {/* Per-Slot Ad Controls */}
+              <View className="p-4 rounded-[28px] glass-panel bg-white/[0.06] border border-white/15">
+                <View className="flex-row items-center justify-between mb-1">
+                  <Text className="text-[16px] font-extrabold text-white">
+                    영역별 광고 노출 설정 (ON / OFF)
                   </Text>
-                </View>
-              )}
-
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                className="mb-4"
-              >
-                {matches.map((m) => {
-                  const selected = selectedMatch?.id === m.id;
-                  return (
-                    <Pressable
-                      key={m.id}
-                      onPress={() => setSelectedMatch(m)}
-                      className={`mr-2.5 p-3 rounded-2xl border flex-row items-center ${
-                        selected
-                          ? "glass-pill bg-white/20 border-white/40"
-                          : "bg-white/[0.06] border-white/15"
-                      }`}
-                    >
-                      <Image
-                        source={{ uri: m.partner_avatar }}
-                        className="w-10 h-10 rounded-full border border-white/20"
-                      />
-                      <View className="ml-2.5">
-                        <Text className="text-[13px] font-extrabold text-white">
-                          {m.partner_nickname}
-                        </Text>
-                        <Text className="text-xs text-[#FF3B5C] font-semibold">
-                          상호 공감 매칭
-                        </Text>
-                      </View>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-
-              {selectedMatch ? (
-                <View className="rounded-[28px] glass-panel bg-white/[0.06] border border-white/15 overflow-hidden">
-                  {selectedMatch.origin_card_image && (
-                    <View className="p-3.5 bg-white/[0.05] border-b border-white/10 flex-row items-center">
-                      <Image
-                        source={{ uri: selectedMatch.origin_card_image }}
-                        className="w-12 h-12 rounded-xl"
-                      />
-                      <View className="ml-3 flex-1">
-                        <Text className="text-xs font-bold text-[#93C5FD]">
-                          매칭이 시작된 카드 · Supabase Realtime
-                        </Text>
-                        <Text
-                          numberOfLines={1}
-                          className="text-xs font-semibold text-white mt-0.5"
-                        >
-                          {selectedMatch.origin_card_caption ||
-                            "서로 공감을 표시해 연결되었어요"}
-                        </Text>
-                      </View>
+                  {isPro && (
+                    <View className="px-2.5 py-1 rounded-full bg-[#155E4B]/40 border border-[#86EFAC]/40">
+                      <Text className="text-xs font-extrabold text-[#86EFAC]">
+                        Pro 전체 면제됨
+                      </Text>
                     </View>
                   )}
+                </View>
+                <Text className="text-xs text-[#A1A1AA] mb-3">
+                  {isPro
+                    ? "현재 Pro 등급이므로 피드·채팅·알림 광고가 100% 비노출됩니다."
+                    : "무료 등급에서도 영역별 광고를 직접 끄거나 켤 수 있습니다."}
+                </Text>
 
-                  <View className="p-4 gap-2.5 min-h-[240px]">
-                    {messages.map((msg) => {
-                      const isMine = msg.sender_id === activeUserId;
-                      return (
-                        <View
-                          key={msg.id}
-                          className={`max-w-[82%] px-3.5 py-2.5 rounded-2xl ${
-                            isMine
-                              ? "self-end bg-[#FF3B5C]"
-                              : "self-start bg-white/10 border border-white/15"
-                          }`}
-                        >
-                          <Text className="text-[14px] leading-5 text-white">
-                            {msg.content}
-                          </Text>
-                        </View>
-                      );
-                    })}
-                  </View>
-
-                  <View className="p-3 border-t border-white/10 flex-row items-center gap-2 bg-black/30">
-                    <TextInput
-                      ref={chatInputRef}
-                      value={chatDraft}
-                      onChangeText={setChatDraft}
-                      onKeyPress={handleChatKeyPress}
-                      placeholder="매칭된 상대에게 메시지 보내기..."
-                      placeholderTextColor="#71717A"
-                      className="flex-1 min-h-[44px] px-3.5 py-2 rounded-full bg-white/[0.08] border border-white/15 text-[14px] text-white"
+                {[
+                  {
+                    key: "feed_enabled" as const,
+                    title: "피드 스폰서 카드 광고",
+                    sub: "피드를 넘길 때 카드 형태로 노출",
+                  },
+                  {
+                    key: "chat_enabled" as const,
+                    title: "1:1 채팅 슬림 배너 광고",
+                    sub: "연결 탭 상단 배너 (기본 ON)",
+                  },
+                  {
+                    key: "push_enabled" as const,
+                    title: "앱 알림(혜택 푸시) 광고",
+                    sub: "사용자 선택 알림 광고 (기본 OFF)",
+                  },
+                ].map((slot) => (
+                  <View
+                    key={slot.key}
+                    className="py-2.5 border-t border-white/10 flex-row items-center justify-between"
+                  >
+                    <View className="flex-1 mr-3">
+                      <Text className="text-[14px] font-bold text-white">
+                        {slot.title}
+                      </Text>
+                      <Text className="text-xs text-[#A1A1AA]">{slot.sub}</Text>
+                    </View>
+                    <Switch
+                      value={Boolean(profile.preferences.ads[slot.key])}
+                      onValueChange={(v) => updateAdSlot(slot.key, v)}
+                      disabled={isPro}
+                      trackColor={{ false: "#3F3F46", true: "#FF3B5C" }}
+                      thumbColor="#FFFFFF"
                     />
-                    <Pressable
-                      onPress={() => sendMessageMutation.mutate()}
-                      disabled={!chatDraft.trim() || sendMessageMutation.isPending}
-                      className="w-11 h-11 rounded-full bg-[#FF3B5C] items-center justify-center"
-                    >
-                      <Feather name="send" size={16} color="#FFFFFF" />
-                    </Pressable>
                   </View>
-                </View>
-              ) : (
-                <View className="p-8 rounded-[28px] glass-panel bg-white/[0.06] border border-white/15 items-center">
-                  <Text className="text-[16px] font-bold text-white">
-                    아직 상호 공감 매칭이 없어요
+                ))}
+              </View>
+
+              {/* Activity Points & Pro Status Card */}
+              <View className="p-5 rounded-[28px] glass-panel bg-white/[0.06] border border-white/15">
+                <View className="flex-row items-center justify-between mb-2">
+                  <Text className="text-xs font-extrabold text-[#F5C26B] uppercase tracking-wider">
+                    ACTIVITY POINTS · FREE PRO
                   </Text>
-                  <Text className="text-xs text-[#A1A1AA] mt-1.5 text-center">
-                    오늘 탭에서 마음에 드는 일상 카드에 하트를 보내보세요!
+                  <Text className="text-xs font-bold text-[#E4E4E7]">
+                    {activityPoints} / 300 pt ({progressPct}%)
                   </Text>
                 </View>
-              )}
+
+                <Text className="text-white text-[17px] font-black">
+                  {isPro
+                    ? profile.pro_source === "activity"
+                      ? "활동 포인트로 Lensi Pro 무료 사용 중"
+                      : "Lensi Pro 유료 구독 활성화 중"
+                    : `Pro 무료 해금까지 ${Math.max(
+                        0,
+                        300 - activityPoints
+                      )} pt`}
+                </Text>
+
+                <View className="w-full h-2.5 rounded-full bg-white/10 mt-3 overflow-hidden">
+                  <View
+                    style={{ width: `${progressPct}%` }}
+                    className="h-full rounded-full bg-[#FF3B5C]"
+                  />
+                </View>
+
+                <View className="flex-row flex-wrap gap-2 mt-4">
+                  {!isPro ? (
+                    <Pressable
+                      onPress={async () => {
+                        const updated = await claimFreeProByActivity(activeUserId);
+                        queryClient.setQueryData(
+                          ["mvpProfile", activeUserId],
+                          updated
+                        );
+                        showToast("300 pt 달성 무료 Pro가 해금되었습니다!");
+                      }}
+                      className="min-h-[44px] px-4 rounded-full bg-[#FF3B5C] items-center justify-center"
+                    >
+                      <Text className="text-white text-xs font-extrabold">
+                        300 pt 달성 Pro 무료 해금 체험
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      onPress={async () => {
+                        const updated = await switchToFreePlan(activeUserId);
+                        queryClient.setQueryData(
+                          ["mvpProfile", activeUserId],
+                          updated
+                        );
+                        showToast("Free 등급으로 전환했습니다.");
+                      }}
+                      className="min-h-[44px] px-4 rounded-full glass-pill bg-white/15 border border-white/25 items-center justify-center"
+                    >
+                      <Text className="text-white text-xs font-bold">
+                        Free 등급으로 전환 (테스트)
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+
+              {/* Demo Account Switcher */}
+              <View className="p-4 rounded-[28px] glass-panel bg-white/[0.06] border border-white/15">
+                <Text className="text-[15px] font-extrabold text-white mb-2">
+                  계정 전환
+                </Text>
+                <View className="gap-2">
+                  {DEMO_USERS.map((u) => {
+                    const active = activeUserId === u.id;
+                    return (
+                      <Pressable
+                        key={u.id}
+                        onPress={() => setActiveUserId(u.id)}
+                        className={`min-h-[46px] px-3.5 rounded-2xl border flex-row items-center justify-between ${
+                          active
+                            ? "bg-[#FF3B5C]/20 border-[#FF3B5C]"
+                            : "bg-white/[0.05] border-white/15"
+                        }`}
+                      >
+                        <Text className="text-xs font-bold text-white">
+                          {u.nickname} · {u.badge}
+                        </Text>
+                        {active && (
+                          <Feather name="check" size={14} color="#FF3B5C" />
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
             </View>
           )}
 
-          {/* ================= SUBTAB 2: ARCHIVE & TAG SCORES ================= */}
           {subTab === "archive" && (
             <View>
               <View className="p-4 rounded-[28px] glass-panel bg-white/[0.06] border border-white/15 mb-4">
@@ -588,338 +667,10 @@ export default function ConnectionsArchiveSettingsScreen() {
               </View>
             </View>
           )}
-
-          {/* ================= SUBTAB 3: SETTINGS, PREFERENCES, ADS & ACTIVITY ================= */}
-          {subTab === "settings" && profile && (
-            <View className="gap-4">
-              {/* Preferences Card First (Interaction Mode, Daily Limit, TTL, Visibility) */}
-              <View className="p-4 rounded-[28px] glass-panel bg-white/[0.06] border border-white/15">
-                <Text className="text-[16px] font-extrabold text-white mb-3">
-                  피드 조작 방식 & 큐레이션 설정
-                </Text>
-
-                <Text className="text-xs font-bold text-[#A1A1AA] mb-1.5">
-                  카드 조작 방식 (스와이프 / 버튼)
-                </Text>
-                <View className="flex-row gap-2 mb-4">
-                  {(
-                    [
-                      { key: "both", label: "둘 다" },
-                      { key: "swipe", label: "스와이프 전용" },
-                      { key: "button", label: "버튼 전용" },
-                    ] as { key: InteractionMode; label: string }[]
-                  ).map((opt) => {
-                    const active = profile.preferences.interaction_mode === opt.key;
-                    return (
-                      <Pressable
-                        key={opt.key}
-                        onPress={() => updatePrefField("interaction_mode", opt.key)}
-                        className={`flex-1 min-h-[42px] px-2 rounded-full border items-center justify-center ${
-                          active
-                            ? "bg-[#FF3B5C] border-[#FF3B5C]"
-                            : "bg-white/[0.06] border-white/15"
-                        }`}
-                      >
-                        <Text className="text-xs font-bold text-white">
-                          {opt.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <Text className="text-xs font-bold text-[#A1A1AA] mb-1.5">
-                  일일 큐레이션 노출 한도 (Free 최대 10장 · Pro 20장/무제한)
-                </Text>
-                <View className="flex-row flex-wrap gap-2 mb-4">
-                  {[
-                    { limit: 5, label: "5장", proOnly: false },
-                    { limit: 10, label: "10장", proOnly: false },
-                    { limit: 20, label: "20장 (Pro)", proOnly: true },
-                    { limit: 100, label: "무제한 (Pro)", proOnly: true },
-                  ].map((opt) => {
-                    const locked = opt.proOnly && !isPro;
-                    const active = profile.preferences.daily_limit === opt.limit;
-                    return (
-                      <Pressable
-                        key={opt.limit}
-                        onPress={() =>
-                          locked
-                            ? setPaywallVisible(true)
-                            : updatePrefField("daily_limit", opt.limit)
-                        }
-                        className={`min-h-[42px] px-3.5 rounded-full border flex-row items-center justify-center ${
-                          active
-                            ? "glass-pill bg-white/25 border-white/40"
-                            : locked
-                            ? "bg-white/[0.03] border-white/10 opacity-70"
-                            : "bg-white/[0.06] border-white/15"
-                        }`}
-                      >
-                        {locked && <Feather name="lock" size={11} color="#F5C26B" />}
-                        <Text
-                          className={`text-xs font-bold ${
-                            locked ? "ml-1" : ""
-                          } text-white`}
-                        >
-                          {opt.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <Text className="text-xs font-bold text-[#A1A1AA] mb-1.5">
-                  기본 삭제 시간 & 공개 범위
-                </Text>
-                <View className="flex-row flex-wrap gap-2 mb-3.5">
-                  {[6, 12, 24, 48, 72].map((h) => {
-                    const locked = h > 24 && !isPro;
-                    const active = profile.preferences.default_ttl_hours === h;
-                    return (
-                      <Pressable
-                        key={h}
-                        onPress={() =>
-                          locked
-                            ? setPaywallVisible(true)
-                            : updatePrefField("default_ttl_hours", h)
-                        }
-                        className={`min-h-[40px] px-3 rounded-full border flex-row items-center ${
-                          active
-                            ? "glass-pill bg-white/25 border-white/40"
-                            : "bg-white/[0.06] border-white/15"
-                        }`}
-                      >
-                        {locked && <Feather name="lock" size={11} color="#F5C26B" />}
-                        <Text
-                          className={`text-xs font-bold ${
-                            locked ? "ml-1" : ""
-                          } text-white`}
-                        >
-                          {h}h
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <View className="flex-row flex-wrap gap-2 mb-3.5">
-                  {(
-                    [
-                      { key: "public", label: "전체 공개", proOnly: false },
-                      { key: "private", label: "나만 보기", proOnly: false },
-                      { key: "group", label: "태그 그룹 (Pro)", proOnly: true },
-                      { key: "connections", label: "연결 친구 (Pro)", proOnly: true },
-                    ] as { key: CardVisibility; label: string; proOnly: boolean }[]
-                  ).map((v) => {
-                    const locked = v.proOnly && !isPro;
-                    const active = profile.preferences.default_visibility === v.key;
-                    return (
-                      <Pressable
-                        key={v.key}
-                        onPress={() =>
-                          locked
-                            ? setPaywallVisible(true)
-                            : updatePrefField("default_visibility", v.key)
-                        }
-                        className={`min-h-[40px] px-3 rounded-full border flex-row items-center ${
-                          active
-                            ? "glass-pill bg-white/25 border-white/40"
-                            : "bg-white/[0.06] border-white/15"
-                        }`}
-                      >
-                        {locked && <Feather name="lock" size={11} color="#F5C26B" />}
-                        <Text
-                          className={`text-xs font-bold ${
-                            locked ? "ml-1" : ""
-                          } text-white`}
-                        >
-                          {v.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <View className="pt-3 border-t border-white/10 flex-row items-center justify-between">
-                  <View>
-                    <Text className="text-[14px] font-bold text-white">
-                      AI 이미지 자동 태그 추천
-                    </Text>
-                    <Text className="text-xs text-[#A1A1AA]">
-                      업로드 시 공식 20개 태그 중 1~3개 자동 추천
-                    </Text>
-                  </View>
-                  <Switch
-                    value={profile.preferences.auto_tag}
-                    onValueChange={(val) => updatePrefField("auto_tag", val)}
-                    trackColor={{ false: "#3F3F46", true: "#155E4B" }}
-                    thumbColor="#FFFFFF"
-                  />
-                </View>
-              </View>
-
-              {/* Per-Slot Ad Control */}
-              <View className="p-4 rounded-[28px] glass-panel bg-white/[0.06] border border-white/15">
-                <View className="flex-row items-center justify-between mb-1">
-                  <Text className="text-[16px] font-extrabold text-white">
-                    영역별 광고 노출 설정 (ON / OFF)
-                  </Text>
-                  {isPro && (
-                    <View className="px-2.5 py-1 rounded-full bg-[#155E4B]/40 border border-[#86EFAC]/40">
-                      <Text className="text-xs font-extrabold text-[#86EFAC]">
-                        Pro 전체 면제됨
-                      </Text>
-                    </View>
-                  )}
-                </View>
-                <Text className="text-xs text-[#A1A1AA] mb-3">
-                  {isPro
-                    ? "현재 Pro 등급이므로 피드·채팅·알림 광고가 100% 비노출됩니다."
-                    : "무료 등급에서도 영역별 광고를 직접 끄거나 켤 수 있습니다."}
-                </Text>
-
-                {[
-                  {
-                    key: "feed_enabled" as const,
-                    title: "피드 스폰서 카드 광고",
-                    sub: "피드를 넘길 때 카드 형태로 노출",
-                  },
-                  {
-                    key: "chat_enabled" as const,
-                    title: "1:1 채팅 슬림 배너 광고",
-                    sub: "채팅방 상단 배너 (기본 ON)",
-                  },
-                  {
-                    key: "push_enabled" as const,
-                    title: "앱 알림(혜택 푸시) 광고",
-                    sub: "사용자 선택 알림 광고 (기본 OFF)",
-                  },
-                ].map((slot) => (
-                  <View
-                    key={slot.key}
-                    className="py-2.5 border-t border-white/10 flex-row items-center justify-between"
-                  >
-                    <View className="flex-1 mr-3">
-                      <Text className="text-[14px] font-bold text-white">
-                        {slot.title}
-                      </Text>
-                      <Text className="text-xs text-[#A1A1AA]">{slot.sub}</Text>
-                    </View>
-                    <Switch
-                      value={Boolean(profile.preferences.ads[slot.key])}
-                      onValueChange={(v) => updateAdSlot(slot.key, v)}
-                      disabled={isPro}
-                      trackColor={{ false: "#3F3F46", true: "#FF3B5C" }}
-                      thumbColor="#FFFFFF"
-                    />
-                  </View>
-                ))}
-              </View>
-
-              {/* Activity Points & Pro Status Card (Settings only) */}
-              <View className="p-5 rounded-[28px] glass-panel bg-white/[0.06] border border-white/15">
-                <View className="flex-row items-center justify-between mb-2">
-                  <Text className="text-xs font-extrabold text-[#F5C26B] uppercase tracking-wider">
-                    ACTIVITY POINTS · FREE PRO
-                  </Text>
-                  <Text className="text-xs font-bold text-[#E4E4E7]">
-                    {activityPoints} / 300 pt ({progressPct}%)
-                  </Text>
-                </View>
-
-                <Text className="text-white text-[17px] font-black">
-                  {isPro
-                    ? profile.pro_source === "activity"
-                      ? "활동 포인트로 Lensi Pro 무료 사용 중"
-                      : "Lensi Pro 유료 구독 활성화 중"
-                    : `Pro 무료 해금까지 ${Math.max(
-                        0,
-                        300 - activityPoints
-                      )} pt`}
-                </Text>
-
-                <View className="w-full h-2.5 rounded-full bg-white/10 mt-3 overflow-hidden">
-                  <View
-                    style={{ width: `${progressPct}%` }}
-                    className="h-full rounded-full bg-[#FF3B5C]"
-                  />
-                </View>
-
-                <View className="flex-row flex-wrap gap-2 mt-4">
-                  {!isPro ? (
-                    <Pressable
-                      onPress={async () => {
-                        const updated = await claimFreeProByActivity(activeUserId);
-                        queryClient.setQueryData(
-                          ["mvpProfile", activeUserId],
-                          updated
-                        );
-                        showToast(
-                          "300 pt 달성 무료 Pro가 해금되었습니다!"
-                        );
-                      }}
-                      className="min-h-[44px] px-4 rounded-full bg-[#FF3B5C] items-center justify-center"
-                    >
-                      <Text className="text-white text-xs font-extrabold">
-                        300 pt 달성 Pro 무료 해금 체험
-                      </Text>
-                    </Pressable>
-                  ) : (
-                    <Pressable
-                      onPress={async () => {
-                        const updated = await switchToFreePlan(activeUserId);
-                        queryClient.setQueryData(
-                          ["mvpProfile", activeUserId],
-                          updated
-                        );
-                        showToast("Free 등급으로 전환했습니다.");
-                      }}
-                      className="min-h-[44px] px-4 rounded-full glass-pill bg-white/15 border border-white/25 items-center justify-center"
-                    >
-                      <Text className="text-white text-xs font-bold">
-                        Free 등급으로 전환 (테스트)
-                      </Text>
-                    </Pressable>
-                  )}
-                </View>
-              </View>
-
-              {/* Demo Account Switcher */}
-              <View className="p-4 rounded-[28px] glass-panel bg-white/[0.06] border border-white/15">
-                <Text className="text-[15px] font-extrabold text-white mb-2">
-                  계정 전환
-                </Text>
-                <View className="gap-2">
-                  {DEMO_USERS.map((u) => {
-                    const active = activeUserId === u.id;
-                    return (
-                      <Pressable
-                        key={u.id}
-                        onPress={() => setActiveUserId(u.id)}
-                        className={`min-h-[46px] px-3.5 rounded-2xl border flex-row items-center justify-between ${
-                          active
-                            ? "bg-[#FF3B5C]/20 border-[#FF3B5C]"
-                            : "bg-white/[0.05] border-white/15"
-                        }`}
-                      >
-                        <Text className="text-xs font-bold text-white">
-                          {u.nickname} · {u.badge}
-                        </Text>
-                        {active && (
-                          <Feather name="check" size={14} color="#FF3B5C" />
-                        )}
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-            </View>
-          )}
         </View>
       </ScrollView>
 
-      {/* Lensi Pro Dark Glass Modal */}
+      {/* Lensi Pro Modal */}
       <Modal
         visible={paywallVisible}
         transparent

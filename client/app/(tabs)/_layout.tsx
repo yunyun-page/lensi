@@ -17,7 +17,8 @@ const VISIBLE_TABS: {
 }[] = [
   { name: "index", label: "오늘", icon: "layers" },
   { name: "post", label: "올리기", icon: "plus-circle" },
-  { name: "profile", label: "연결·설정", icon: "message-circle" },
+  { name: "explore", label: "연결", icon: "message-circle" },
+  { name: "profile", label: "설정", icon: "sliders" },
 ];
 
 function FloatingTabBar({ state, navigation }: CustomTabBarProps) {
@@ -41,10 +42,10 @@ function FloatingTabBar({ state, navigation }: CustomTabBarProps) {
         zIndex: 40,
       }}
     >
-      <View className="w-full max-w-[420px] rounded-full p-1.5 flex-row items-center justify-between glass-nav-dock bg-[#121216]/80 border border-white/20">
+      <View className="w-full max-w-[440px] rounded-full p-1.5 flex-row items-center justify-between glass-nav-dock bg-[#121216]/80 border border-white/20">
         {VISIBLE_TABS.map((tab) => {
           const focused = activeRouteName === tab.name;
-          const showDot = tab.name === "profile" && matches.length > 0;
+          const showDot = tab.name === "explore" && matches.length > 0;
 
           return (
             <Pressable
@@ -105,9 +106,9 @@ export default function TabsLayout() {
     >
       <Tabs.Screen name="index" options={{ title: "오늘" }} />
       <Tabs.Screen name="post" options={{ title: "올리기" }} />
-      <Tabs.Screen name="profile" options={{ title: "연결·설정" }} />
-      {/* Legacy tabs hidden to enforce the PRD 3-tab navigation structure */}
-      <Tabs.Screen name="explore" options={{ href: null }} />
+      <Tabs.Screen name="explore" options={{ title: "연결" }} />
+      <Tabs.Screen name="profile" options={{ title: "설정" }} />
+      {/* Legacy study route hidden */}
       <Tabs.Screen name="study" options={{ href: null }} />
     </Tabs>
   );

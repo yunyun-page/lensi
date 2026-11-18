@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
-  ScrollView,
   Pressable,
   Image,
   ActivityIndicator,
@@ -472,52 +471,50 @@ export default function TodayCurationScreen() {
         </View>
       )}
 
-      <ScrollView
-        className="flex-1"
-        contentContainerStyle={{ paddingBottom: 112 }}
-      >
-        <View className="w-full max-w-[440px] self-center px-3 pt-4">
-          {isLoading ? (
-            <View className="h-[650px] rounded-[36px] glass-panel bg-[#141418] border border-white/15 items-center justify-center">
-              <ActivityIndicator size="large" color="#FF3B5C" />
-              <Text className="text-sm text-[#A1A1AA] mt-3 font-semibold">
-                취향 카드를 불러오는 중...
-              </Text>
-            </View>
-          ) : currentItem ? (
-            <View className="relative">
-              {/* Next Card Subtle Back Layer */}
-              {nextItem && (
-                <View
-                  pointerEvents="none"
-                  style={{
-                    position: "absolute",
-                    top: 10,
-                    left: 14,
-                    right: 14,
-                    bottom: -10,
-                    transform: [{ scale: 0.96 }],
-                    opacity: 0.45,
-                    zIndex: 0,
-                  }}
-                  className="rounded-[36px] bg-[#141418] border border-white/10"
-                />
-              )}
-
-              {/* Main Full-Bleed Liquid Glass Card */}
-              <Animated.View
-                key={currentItem.id}
-                {...(swipeEnabled ? panResponder.panHandlers : {})}
+      <View className="flex-1 w-full max-w-[560px] self-center px-2.5 pt-2.5 pb-[94px]">
+        {isLoading ? (
+          <View className="flex-1 rounded-[36px] glass-panel bg-[#141418] border border-white/15 items-center justify-center">
+            <ActivityIndicator size="large" color="#FF3B5C" />
+            <Text className="text-sm text-[#A1A1AA] mt-3 font-semibold">
+              취향 카드를 불러오는 중...
+            </Text>
+          </View>
+        ) : currentItem ? (
+          <View className="relative flex-1">
+            {/* Next Card Subtle Back Layer */}
+            {nextItem && (
+              <View
+                pointerEvents="none"
                 style={{
-                  zIndex: 10,
-                  transform: [
-                    { translateX: pan.x },
-                    { translateY: pan.y },
-                    { rotate: cardRotate },
-                  ],
+                  position: "absolute",
+                  top: 8,
+                  left: 14,
+                  right: 14,
+                  bottom: -8,
+                  transform: [{ scale: 0.96 }],
+                  opacity: 0.45,
+                  zIndex: 0,
                 }}
-              >
-                <View className="relative h-[650px] rounded-[36px] overflow-hidden border border-white/20 bg-[#121215]">
+                className="rounded-[36px] bg-[#141418] border border-white/10"
+              />
+            )}
+
+            {/* Main Full-Bleed Liquid Glass Card */}
+            <Animated.View
+              key={currentItem.id}
+              {...(swipeEnabled ? panResponder.panHandlers : {})}
+              style={{
+                flex: 1,
+                minHeight: 580,
+                zIndex: 10,
+                transform: [
+                  { translateX: pan.x },
+                  { translateY: pan.y },
+                  { rotate: cardRotate },
+                ],
+              }}
+            >
+              <View className="relative flex-1 w-full rounded-[36px] overflow-hidden border border-white/20 bg-[#121215]">
                   {/* Background Photo */}
                   <Image
                     source={{ uri: cardImageUri }}
@@ -864,7 +861,7 @@ export default function TodayCurationScreen() {
             </View>
           ) : (
             /* Deck Exhausted Dark Glass Card */
-            <View className="h-[650px] p-8 rounded-[36px] glass-panel bg-[#141418] border border-white/15 items-center justify-center">
+            <View className="flex-1 p-8 rounded-[36px] glass-panel bg-[#141418] border border-white/15 items-center justify-center">
               <View className="w-16 h-16 rounded-full glass-orb bg-white/15 border border-white/25 items-center justify-center mb-5">
                 <Feather name="check-circle" size={28} color="#86EFAC" />
               </View>
@@ -901,8 +898,7 @@ export default function TodayCurationScreen() {
               </View>
             </View>
           )}
-        </View>
-      </ScrollView>
+      </View>
 
       {/* Mutual Match Celebration Dark Glass Modal */}
       <Modal
@@ -934,7 +930,7 @@ export default function TodayCurationScreen() {
                   <Pressable
                     onPress={() => {
                       setMatchModalData(null);
-                      router.push("/(tabs)/profile");
+                      router.push("/(tabs)/explore");
                     }}
                     className="min-h-[48px] rounded-full bg-[#FF3B5C] items-center justify-center flex-row"
                   >
