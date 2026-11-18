@@ -31,7 +31,7 @@ import { compressAndUploadFeedImage } from "../../lib/supabase";
 const CURATED_PHOTOS = [
   {
     id: "coffee",
-    label: "홈카페 · 브루잉",
+    label: "홈카페",
     url: "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?w=1080&auto=format&fit=crop&q=80",
     sampleCaption: "오후 작업 전 핸드드립 내리며 잠시 숨 고르기 ☕",
   },
@@ -43,13 +43,13 @@ const CURATED_PHOTOS = [
   },
   {
     id: "desk",
-    label: "데스크셋업 · 코딩",
+    label: "데스크셋업",
     url: "https://images.unsplash.com/photo-1498050108023-c5249f4df085?w=1080&auto=format&fit=crop&q=80",
     sampleCaption: "사이드프로젝트 배포 준비하며 데스크 조명 세팅 💻",
   },
   {
     id: "cat",
-    label: "고양이 · 일상",
+    label: "고양이",
     url: "https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?w=1080&auto=format&fit=crop&q=80",
     sampleCaption: "햇살 드는 오후 창가에서 낮잠 자는 치즈냥이 🐾",
   },
@@ -149,7 +149,6 @@ export default function UploadCardScreen() {
   const [paywallVisible, setPaywallVisible] = useState<boolean>(false);
   const [resultBanner, setResultBanner] = useState<string | null>(null);
 
-  // Sync defaults from profile.preferences once loaded
   useEffect(() => {
     if (!profile) return;
     const prefTtl = profile.preferences.default_ttl_hours ?? 24;
@@ -199,7 +198,6 @@ export default function UploadCardScreen() {
     }
   };
 
-  // Native Web File Picker (binary file -> ImageManipulator -> Storage feed-images)
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleOpenWebFilePicker = () => {
@@ -276,8 +274,7 @@ export default function UploadCardScreen() {
   };
 
   return (
-    <View className="flex-1 bg-[#F6F4EF]">
-      {/* Hidden HTML file input for zero-dependency web local photo selection */}
+    <View className="flex-1 bg-[#09090B]">
       {Platform.OS === "web" && (
         <input
           ref={fileInputRef as any}
@@ -288,14 +285,14 @@ export default function UploadCardScreen() {
         />
       )}
 
-      {/* Header */}
-      <View className="bg-white border-b border-[#E6E3DC]">
-        <View className="w-full max-w-[680px] self-center pt-10 pb-3.5 px-4 flex-row items-center justify-between">
+      {/* Dark Glass Header */}
+      <View className="bg-[#09090B]/90 border-b border-white/10">
+        <View className="w-full max-w-[540px] self-center pt-10 pb-3.5 px-4 flex-row items-center justify-between">
           <View>
-            <Text className="text-[22px] font-black text-[#161514] tracking-tight">
+            <Text className="text-[22px] font-black text-white tracking-tight">
               + 휘발성 일상 올리기
             </Text>
-            <Text className="text-xs font-semibold text-[#6E6A63] mt-0.5">
+            <Text className="text-xs font-semibold text-[#A1A1AA] mt-0.5">
               이미지 필수 · N시간 후 자동 삭제
             </Text>
           </View>
@@ -304,13 +301,12 @@ export default function UploadCardScreen() {
 
       <ScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingBottom: 48 }}
+        contentContainerStyle={{ paddingBottom: 120 }}
       >
-        <View className="w-full max-w-[680px] self-center px-4 pt-5">
-          {/* Publish Confirmation Banner */}
+        <View className="w-full max-w-[540px] self-center px-4 pt-5">
           {resultBanner && (
-            <View className="mb-4 p-4 rounded-2xl bg-[#E6F4EF] border border-[#155E4B]">
-              <Text className="text-[14px] font-extrabold text-[#155E4B]">
+            <View className="mb-4 p-4 rounded-2xl glass-panel bg-[#155E4B]/30 border border-[#86EFAC]/40">
+              <Text className="text-[14px] font-extrabold text-[#86EFAC]">
                 {resultBanner}
               </Text>
               <View className="flex-row gap-2 mt-3">
@@ -319,10 +315,10 @@ export default function UploadCardScreen() {
                     setResultBanner(null);
                     router.push("/(tabs)/profile");
                   }}
-                  className="min-h-[42px] px-4 rounded-xl bg-[#155E4B] items-center justify-center"
+                  className="min-h-[42px] px-4 rounded-full bg-[#155E4B] items-center justify-center"
                 >
                   <Text className="text-white text-xs font-bold">
-                    내 보관함에서 확인하기
+                    내 보관함에서 확인
                   </Text>
                 </Pressable>
                 <Pressable
@@ -330,44 +326,43 @@ export default function UploadCardScreen() {
                     setResultBanner(null);
                     router.push("/(tabs)");
                   }}
-                  className="min-h-[42px] px-4 rounded-xl bg-white border border-[#155E4B] items-center justify-center"
+                  className="min-h-[42px] px-4 rounded-full glass-pill bg-white/15 border border-white/25 items-center justify-center"
                 >
-                  <Text className="text-[#155E4B] text-xs font-bold">
-                    오늘 큐레이션 보기
+                  <Text className="text-white text-xs font-bold">
+                    오늘 피드로 이동
                   </Text>
                 </Pressable>
               </View>
             </View>
           )}
 
-          {/* Step 1: Image Required + Client 1080px JPEG 0.7 Downsizing */}
-          <View className="p-4 rounded-[24px] bg-white border border-[#E6E3DC] mb-4">
+          {/* Step 1: Image Required */}
+          <View className="p-4 rounded-[28px] glass-panel bg-white/[0.06] border border-white/15 mb-4">
             <View className="flex-row items-center justify-between mb-3 flex-wrap gap-2">
               <View className="flex-row items-center">
-                <Feather name="image" size={16} color="#C25E00" />
-                <Text className="text-[16px] font-extrabold text-[#161514] ml-2">
-                  1. 사진 선택 (필수 · 1080px JPEG 0.7 압축)
+                <Feather name="image" size={16} color="#FF3B5C" />
+                <Text className="text-[15px] font-extrabold text-white ml-2">
+                  1. 사진 선택 (1080px JPEG 0.7)
                 </Text>
               </View>
               <Pressable
                 onPress={handleOpenWebFilePicker}
-                className="min-h-[40px] px-3.5 rounded-xl bg-[#161514] flex-row items-center justify-center"
+                className="min-h-[40px] px-3.5 rounded-full glass-pill bg-white/15 border border-white/25 flex-row items-center justify-center"
               >
-                <Feather name="upload" size={13} color="#F5C26B" />
+                <Feather name="upload" size={13} color="#FFFFFF" />
                 <Text className="text-white text-xs font-bold ml-1.5">
-                  내 기기 사진 선택
+                  기기 사진 선택
                 </Text>
               </Pressable>
             </View>
 
-            {/* Active Image Preview */}
-            <View className="relative w-full h-[260px] rounded-2xl overflow-hidden bg-[#161514] mb-3">
+            <View className="relative w-full h-[260px] rounded-2xl overflow-hidden bg-black/50 mb-3 border border-white/10">
               <Image
                 source={{ uri: selectedImageUri }}
                 className="w-full h-full"
                 resizeMode="cover"
               />
-              <View className="absolute top-3 left-3 px-3 py-1.5 rounded-full bg-black/70 flex-row items-center">
+              <View className="absolute top-3 left-3 px-3 py-1.5 rounded-full glass-pill bg-black/60 border border-white/20 flex-row items-center">
                 <Feather
                   name={isSafeImage ? "shield" : "alert-triangle"}
                   size={12}
@@ -378,8 +373,8 @@ export default function UploadCardScreen() {
                 </Text>
               </View>
               {isAnalyzing && (
-                <View className="absolute inset-0 bg-black/45 items-center justify-center">
-                  <ActivityIndicator size="large" color="#F5C26B" />
+                <View className="absolute inset-0 bg-black/60 items-center justify-center">
+                  <ActivityIndicator size="large" color="#FF3B5C" />
                   <Text className="text-white text-xs font-bold mt-2">
                     1080px 압축 & AI 태그 분석 중...
                   </Text>
@@ -387,17 +382,15 @@ export default function UploadCardScreen() {
               )}
             </View>
 
-            {/* Downsizing Telemetry Pill */}
-            <View className="p-2.5 rounded-xl bg-[#FAF8F4] border border-[#E6E3DC] mb-3 flex-row items-center">
-              <Feather name="check-circle" size={13} color="#155E4B" />
-              <Text className="text-xs font-semibold text-[#155E4B] ml-2 flex-1">
+            <View className="p-2.5 rounded-xl bg-white/[0.06] border border-white/10 mb-3 flex-row items-center">
+              <Feather name="check-circle" size={13} color="#86EFAC" />
+              <Text className="text-xs font-semibold text-[#86EFAC] ml-2 flex-1">
                 {compressionStatus}
               </Text>
             </View>
 
-            {/* Curated Sample Photos Strip */}
-            <Text className="text-xs font-bold text-[#6E6A63] mb-2">
-              샘플 일상 사진으로 바로 테스트하기:
+            <Text className="text-xs font-bold text-[#A1A1AA] mb-2">
+              샘플 일상 사진:
             </Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               {CURATED_PHOTOS.map((item) => {
@@ -409,8 +402,8 @@ export default function UploadCardScreen() {
                       setCaption(item.sampleCaption);
                       runImagePrepAndAI(item.url, item.sampleCaption);
                     }}
-                    className={`mr-2.5 w-24 rounded-xl overflow-hidden border-2 ${
-                      selected ? "border-[#C25E00]" : "border-[#E6E3DC]"
+                    className={`mr-2.5 w-24 rounded-2xl overflow-hidden border-2 ${
+                      selected ? "border-[#FF3B5C]" : "border-white/15"
                     }`}
                   >
                     <Image
@@ -418,10 +411,10 @@ export default function UploadCardScreen() {
                       className="w-full h-16"
                       resizeMode="cover"
                     />
-                    <View className="p-1.5 bg-white">
+                    <View className="p-1.5 bg-[#18181D]">
                       <Text
                         numberOfLines={1}
-                        className="text-xs font-bold text-[#161514] text-center"
+                        className="text-xs font-bold text-white text-center"
                       >
                         {item.label}
                       </Text>
@@ -432,18 +425,18 @@ export default function UploadCardScreen() {
             </ScrollView>
           </View>
 
-          {/* Step 2: Caption + AI Tag Trigger */}
-          <View className="p-4 rounded-[24px] bg-white border border-[#E6E3DC] mb-4">
+          {/* Step 2: Caption */}
+          <View className="p-4 rounded-[28px] glass-panel bg-white/[0.06] border border-white/15 mb-4">
             <View className="flex-row items-center justify-between mb-2">
-              <Text className="text-[16px] font-extrabold text-[#161514]">
+              <Text className="text-[15px] font-extrabold text-white">
                 2. 오늘의 한 줄 메모
               </Text>
               <Pressable
                 onPress={() => runImagePrepAndAI(selectedImageUri, caption)}
-                className="min-h-[38px] px-3 rounded-xl bg-[#FFF6EC] border border-[#F2D5B3] flex-row items-center"
+                className="min-h-[38px] px-3 rounded-full glass-pill bg-white/15 border border-white/25 flex-row items-center"
               >
-                <Feather name="cpu" size={13} color="#C25E00" />
-                <Text className="text-xs font-extrabold text-[#C25E00] ml-1.5">
+                <Feather name="cpu" size={13} color="#93C5FD" />
+                <Text className="text-xs font-extrabold text-white ml-1.5">
                   AI 태그 재추천
                 </Text>
               </Pressable>
@@ -453,28 +446,28 @@ export default function UploadCardScreen() {
               onChangeText={setCaption}
               multiline
               placeholder="지금 이 순간의 감정을 가볍게 남겨보세요..."
-              placeholderTextColor="#8C877E"
-              className="min-h-[76px] p-3.5 rounded-2xl bg-[#FAF8F4] border border-[#E6E3DC] text-[15px] text-[#161514] leading-6"
+              placeholderTextColor="#71717A"
+              className="min-h-[76px] p-3.5 rounded-2xl bg-black/40 border border-white/15 text-[15px] text-white leading-6"
             />
           </View>
 
-          {/* Step 3: AI Recommended + Hierarchical Tags (1~3) */}
-          <View className="p-4 rounded-[24px] bg-white border border-[#E6E3DC] mb-4">
+          {/* Step 3: Hierarchical Tags */}
+          <View className="p-4 rounded-[28px] glass-panel bg-white/[0.06] border border-white/15 mb-4">
             <View className="flex-row items-center justify-between mb-1">
-              <Text className="text-[16px] font-extrabold text-[#161514]">
-                3. 계층형 태그 선택 (1~3개 · 태그당 +3점)
+              <Text className="text-[15px] font-extrabold text-white">
+                3. 계층형 태그 (1~3개)
               </Text>
-              <Text className="text-xs font-bold text-[#C25E00]">
+              <Text className="text-xs font-bold text-[#FF3B5C]">
                 {selectedTags.length}/3 선택됨
               </Text>
             </View>
-            <Text className="text-xs text-[#6E6A63] mb-3 mwg-pretty">
-              AI 추천 태그: {aiSuggestedTags.map((t) => `#${t}`).join(", ")} (계층형 공식 태그 내에서만 선택)
+            <Text className="text-xs text-[#A1A1AA] mb-3 mwg-pretty">
+              AI 추천: {aiSuggestedTags.map((t) => `#${t}`).join(", ")}
             </Text>
 
             {tagsByGroup.map(([groupName, groupTags]) => (
               <View key={groupName} className="mb-3">
-                <Text className="text-xs font-extrabold text-[#6E6A63] mb-1.5">
+                <Text className="text-xs font-extrabold text-[#A1A1AA] mb-1.5">
                   {groupName}
                 </Text>
                 <View className="flex-row flex-wrap">
@@ -487,23 +480,23 @@ export default function UploadCardScreen() {
                         onPress={() => toggleTag(tag.name)}
                         className={`min-h-[40px] mr-2 mb-2 px-3 rounded-full border flex-row items-center justify-center ${
                           isSelected
-                            ? "bg-[#161514] border-[#161514]"
+                            ? "bg-[#FF3B5C] border-[#FF3B5C]"
                             : isAiPick
-                            ? "bg-[#FFF6EC] border-[#C25E00]"
-                            : "bg-[#FAF8F4] border-[#E6E3DC]"
+                            ? "glass-pill bg-white/15 border-[#93C5FD]/50"
+                            : "bg-white/[0.06] border-white/15"
                         }`}
                       >
                         {isAiPick && (
                           <Feather
                             name="star"
                             size={11}
-                            color={isSelected ? "#F5C26B" : "#C25E00"}
+                            color={isSelected ? "#FFFFFF" : "#93C5FD"}
                           />
                         )}
                         <Text
                           className={`text-xs font-bold ${
                             isAiPick ? "ml-1" : ""
-                          } ${isSelected ? "text-white" : "text-[#161514]"}`}
+                          } text-white`}
                         >
                           #{tag.name}
                         </Text>
@@ -515,14 +508,14 @@ export default function UploadCardScreen() {
             ))}
           </View>
 
-          {/* Step 4: Ephemeral TTL, Visibility & Keep in Archive */}
-          <View className="p-4 rounded-[24px] bg-white border border-[#E6E3DC] mb-5">
-            <Text className="text-[16px] font-extrabold text-[#161514] mb-2">
+          {/* Step 4: TTL, Visibility & Keep Archive */}
+          <View className="p-4 rounded-[28px] glass-panel bg-white/[0.06] border border-white/15 mb-5">
+            <Text className="text-[15px] font-extrabold text-white mb-2">
               4. 삭제 시간(N시간) · 공개 범위 · 보관함
             </Text>
 
-            <Text className="text-xs font-bold text-[#6E6A63] mt-1 mb-2">
-              타인 피드 자동 삭제 시간 (Free: 6~24시간 · Pro: 48시간 이상)
+            <Text className="text-xs font-bold text-[#A1A1AA] mt-1 mb-2">
+              자동 삭제 시간 (Free: 6~24시간 · Pro: 48시간 이상)
             </Text>
             <View className="flex-row flex-wrap mb-4">
               {TTL_OPTIONS.map((opt) => {
@@ -532,21 +525,21 @@ export default function UploadCardScreen() {
                   <Pressable
                     key={opt.hours}
                     onPress={() => handleSelectTtl(opt.hours, opt.proOnly)}
-                    className={`min-h-[44px] mr-2 mb-2 px-3.5 rounded-xl border flex-row items-center justify-center ${
+                    className={`min-h-[44px] mr-2 mb-2 px-3.5 rounded-full border flex-row items-center justify-center ${
                       selected
-                        ? "bg-[#161514] border-[#161514]"
+                        ? "glass-pill bg-white/25 border-white/50"
                         : locked
-                        ? "bg-[#F6F4EF] border-[#E6E3DC] opacity-75"
-                        : "bg-white border-[#E6E3DC]"
+                        ? "bg-white/[0.03] border-white/10 opacity-70"
+                        : "bg-white/[0.06] border-white/15"
                     }`}
                   >
                     {locked && (
-                      <Feather name="lock" size={12} color="#C25E00" />
+                      <Feather name="lock" size={12} color="#F5C26B" />
                     )}
                     <Text
-                      className={`text-xs font-bold ${locked ? "ml-1" : ""} ${
-                        selected ? "text-white" : "text-[#161514]"
-                      }`}
+                      className={`text-xs font-bold ${
+                        locked ? "ml-1" : ""
+                      } text-white`}
                     >
                       {opt.label}
                     </Text>
@@ -555,8 +548,8 @@ export default function UploadCardScreen() {
               })}
             </View>
 
-            <Text className="text-xs font-bold text-[#6E6A63] mb-2">
-              공개 범위 (Free: 전체·나만 보기 · Pro: 태그 그룹·연결 친구)
+            <Text className="text-xs font-bold text-[#A1A1AA] mb-2">
+              공개 범위
             </Text>
             <View className="gap-2 mb-4">
               {VISIBILITY_OPTIONS.map((opt) => {
@@ -568,78 +561,69 @@ export default function UploadCardScreen() {
                     onPress={() => handleSelectVisibility(opt.key, opt.proOnly)}
                     className={`min-h-[50px] px-4 py-2.5 rounded-2xl border flex-row items-center justify-between ${
                       selected
-                        ? "bg-[#161514] border-[#161514]"
-                        : "bg-[#FAF8F4] border-[#E6E3DC]"
+                        ? "glass-pill bg-white/20 border-white/40"
+                        : "bg-white/[0.05] border-white/12"
                     }`}
                   >
                     <View className="flex-1 mr-2">
                       <View className="flex-row items-center">
-                        <Text
-                          className={`text-[14px] font-bold ${
-                            selected ? "text-white" : "text-[#161514]"
-                          }`}
-                        >
+                        <Text className="text-[14px] font-bold text-white">
                           {opt.label}
                         </Text>
                         {locked && (
-                          <View className="ml-2 px-2 py-0.5 rounded bg-[#FFF6EC] border border-[#F2D5B3] flex-row items-center">
-                            <Feather name="lock" size={10} color="#C25E00" />
-                            <Text className="text-xs font-bold text-[#C25E00] ml-1">
-                              Pro / 300 pt 무료 해금
+                          <View className="ml-2 px-2 py-0.5 rounded-full bg-white/10 border border-[#F5C26B]/40 flex-row items-center">
+                            <Feather name="lock" size={10} color="#F5C26B" />
+                            <Text className="text-xs font-bold text-[#F5C26B] ml-1">
+                              Pro 해금
                             </Text>
                           </View>
                         )}
                       </View>
-                      <Text
-                        className={`text-xs mt-0.5 ${
-                          selected ? "text-[#C8C3B8]" : "text-[#6E6A63]"
-                        }`}
-                      >
+                      <Text className="text-xs mt-0.5 text-[#A1A1AA]">
                         {opt.desc}
                       </Text>
                     </View>
                     {selected && (
-                      <Feather name="check-circle" size={18} color="#F5C26B" />
+                      <Feather name="check-circle" size={18} color="#86EFAC" />
                     )}
                   </Pressable>
                 );
               })}
             </View>
 
-            <View className="pt-3 border-t border-[#F1EFE9] flex-row items-center justify-between">
+            <View className="pt-3 border-t border-white/10 flex-row items-center justify-between">
               <View className="flex-1 mr-3">
-                <Text className="text-[14px] font-bold text-[#161514]">
+                <Text className="text-[14px] font-bold text-white">
                   만료 후 내 보관함(아카이브) 유지
                 </Text>
-                <Text className="text-xs text-[#6E6A63] mt-0.5">
-                  {ttlHours}시간 후 타인 피드에서는 삭제되지만 내 기록에는 남습니다.
+                <Text className="text-xs text-[#A1A1AA] mt-0.5">
+                  {ttlHours}시간 후 타인 피드에선 삭제되고 내 기록엔 남습니다.
                 </Text>
               </View>
               <Switch
                 value={keepInArchive}
                 onValueChange={setKeepInArchive}
-                trackColor={{ false: "#D1CDC3", true: "#155E4B" }}
+                trackColor={{ false: "#3F3F46", true: "#155E4B" }}
                 thumbColor="#FFFFFF"
               />
             </View>
           </View>
 
-          {/* Publish Submit CTA */}
           <Pressable
             onPress={() => publishMutation.mutate()}
             disabled={publishMutation.isPending || !isSafeImage}
-            className={`min-h-[56px] rounded-2xl flex-row items-center justify-center shadow-sm ${
+            className={`min-h-[56px] rounded-full flex-row items-center justify-center ${
               !isSafeImage
-                ? "bg-[#A39E93]"
+                ? "bg-white/20"
                 : publishMutation.isPending
-                ? "bg-[#2C2A27]"
-                : "bg-[#161514]"
+                ? "bg-[#FF3B5C]/70"
+                : "bg-[#FF3B5C]"
             }`}
           >
             {publishMutation.isPending ? (
-              <ActivityIndicator size="small" color="#F5C26B" />
+              <ActivityIndicator size="small" color="#FFFFFF" />
             ) : (
-              <Feather name="send" size={17} color="#F5C26B" />
+              <Feather name="send" size={17} color="#FFFFFF" />
             )}
             <Text className="text-white text-[16px] font-extrabold ml-2">
               {publishMutation.isPending
@@ -650,17 +634,17 @@ export default function UploadCardScreen() {
         </View>
       </ScrollView>
 
-      {/* Lensi Pro Paywall & Free Activity-Point Unlock Modal */}
+      {/* Lensi Pro Unlock Dark Glass Modal */}
       <Modal
         visible={paywallVisible}
         transparent
         animationType="fade"
         onRequestClose={() => setPaywallVisible(false)}
       >
-        <View className="flex-1 bg-black/60 items-center justify-center p-5">
-          <View className="w-full max-w-[460px] rounded-[28px] bg-white p-6 border border-[#E6E3DC]">
+        <View className="flex-1 bg-black/75 items-center justify-center p-5">
+          <View className="w-full max-w-[440px] rounded-[28px] glass-panel bg-[#141418]/95 p-6 border border-white/20">
             <View className="flex-row items-center justify-between mb-2">
-              <View className="px-3 py-1 rounded-full bg-[#161514]">
+              <View className="px-3 py-1 rounded-full glass-pill bg-white/15">
                 <Text className="text-xs font-extrabold text-[#F5C26B]">
                   LENSI PRO UNLOCK
                 </Text>
@@ -669,25 +653,16 @@ export default function UploadCardScreen() {
                 onPress={() => setPaywallVisible(false)}
                 className="min-h-[40px] px-2 items-center justify-center"
               >
-                <Feather name="x" size={18} color="#6E6A63" />
+                <Feather name="x" size={18} color="#A1A1AA" />
               </Pressable>
             </View>
 
-            <Text className="text-[20px] font-black text-[#161514] mt-1">
+            <Text className="text-[20px] font-black text-white mt-1">
               48시간+ 삭제 & 세분화 공개 범위는 Pro 전용입니다
             </Text>
-            <Text className="text-[14px] text-[#6E6A63] mt-2 leading-6 mwg-pretty">
-              결제 없이도 활동 포인트 300 pt를 모으면 30일간 Lensi Pro가 무료로 해금되며 피드·채팅·알림 광고가 100% 면제됩니다.
+            <Text className="text-[14px] text-[#A1A1AA] mt-2 leading-6 mwg-pretty">
+              결제 없이도 활동 포인트 300 pt를 모으면 Lensi Pro가 무료로 해금되며 피드·채팅·알림 광고가 100% 면제됩니다.
             </Text>
-
-            <View className="p-3.5 rounded-2xl bg-[#FAF8F4] border border-[#E6E3DC] mt-4">
-              <Text className="text-xs font-bold text-[#C25E00]">
-                현재 내 활동 포인트: {profile?.activity_points ?? 245} / 300 pt
-              </Text>
-              <Text className="text-xs text-[#6E6A63] mt-1">
-                Pro 혜택: 무제한 큐레이션 · 48h~168h TTL · 태그그룹/연결친구 공개 · 영구 아카이브 · 모든 광고 100% 면제 · 상단 과노출 부스트
-              </Text>
-            </View>
 
             <View className="gap-2.5 mt-5">
               <Pressable
@@ -699,11 +674,11 @@ export default function UploadCardScreen() {
                   );
                   setPaywallVisible(false);
                 }}
-                className="min-h-[50px] rounded-2xl bg-[#155E4B] items-center justify-center flex-row px-4"
+                className="min-h-[50px] rounded-full bg-[#155E4B] items-center justify-center flex-row px-4"
               >
                 <Feather name="zap" size={16} color="#FFFFFF" />
                 <Text className="text-white text-[14px] font-extrabold ml-2">
-                  활동 포인트 300 pt 무료 Pro 즉시 해금 체험
+                  활동 포인트 무료 Pro 즉시 해금 체험
                 </Text>
               </Pressable>
 
@@ -716,10 +691,10 @@ export default function UploadCardScreen() {
                   );
                   setPaywallVisible(false);
                 }}
-                className="min-h-[48px] rounded-2xl bg-[#161514] items-center justify-center"
+                className="min-h-[48px] rounded-full glass-pill bg-white/15 border border-white/25 items-center justify-center"
               >
-                <Text className="text-[#F5C26B] text-[14px] font-bold">
-                  Lensi Pro 구독 활성화 (모든 광고 면제)
+                <Text className="text-white text-[14px] font-bold">
+                  Lensi Pro 구독 활성화
                 </Text>
               </Pressable>
             </View>

@@ -3,15 +3,15 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: light;
-  accent-color: #c25e00;
-  --scrollbar-thumb: #78716c;
-  --scrollbar-track: #f6f4ef;
+  color-scheme: dark;
+  accent-color: #ff3b5c;
+  --scrollbar-thumb: #3f3f46;
+  --scrollbar-track: #09090b;
 }
 
 ::selection {
-  background-color: #f5c26b;
-  color: #161514;
+  background-color: #ff3b5c;
+  color: #ffffff;
 }
 
 html {
@@ -39,8 +39,8 @@ html {
 html,
 body,
 #root {
-  background-color: #f6f4ef;
-  color: #161514;
+  background-color: #09090b;
+  color: #f4f4f5;
   font-family: "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
   line-height: 1.5;
   text-align: start;
@@ -48,6 +48,39 @@ body,
   -moz-osx-font-smoothing: grayscale;
   word-break: keep-all;
   overflow-wrap: break-word;
+}
+
+/* Liquid Glass Surfaces */
+.glass-panel {
+  background: rgba(24, 24, 29, 0.62);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.glass-pill {
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.3), 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+
+.glass-orb {
+  background: rgba(28, 28, 34, 0.46);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.26), 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.glass-nav-dock {
+  background: rgba(18, 18, 22, 0.72);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.2), 0 18px 44px rgba(0, 0, 0, 0.68);
 }
 
 /* Targeted typographic wrapping (improve-text-layout-and-legibility) */
@@ -67,7 +100,7 @@ body,
 
 /* Accessible focus outlines & compositor-only transitions (natural-interactions) */
 :where(a, button, input, select, textarea, [role="button"], [tabindex]):focus-visible {
-  outline: 2px solid #c25e00;
+  outline: 2px solid #ff3b5c;
   outline-offset: 3px;
 }
 

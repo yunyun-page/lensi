@@ -16,8 +16,8 @@ const VISIBLE_TABS: {
   icon: FeatherIconName;
 }[] = [
   { name: "index", label: "오늘", icon: "layers" },
-  { name: "post", label: "+ 올리기", icon: "plus" },
-  { name: "profile", label: "연결 · 설정", icon: "message-circle" },
+  { name: "post", label: "올리기", icon: "plus-circle" },
+  { name: "profile", label: "연결·설정", icon: "message-circle" },
 ];
 
 function FloatingTabBar({ state, navigation }: CustomTabBarProps) {
@@ -36,27 +36,15 @@ function FloatingTabBar({ state, navigation }: CustomTabBarProps) {
         position: "absolute",
         left: 16,
         right: 16,
-        bottom: 22,
+        bottom: 16,
         alignItems: "center",
         zIndex: 40,
       }}
     >
-      <View
-        style={{
-          shadowColor: "#161514",
-          shadowOffset: { width: 0, height: 10 },
-          shadowOpacity: 0.24,
-          shadowRadius: 20,
-          elevation: 10,
-        }}
-        className="w-full max-w-[400px] bg-[#161514]/95 border border-[#2C2A27] rounded-full px-2 py-2 flex-row items-center justify-between"
-      >
+      <View className="w-full max-w-[420px] rounded-full p-1.5 flex-row items-center justify-between glass-nav-dock bg-[#121216]/80 border border-white/20">
         {VISIBLE_TABS.map((tab) => {
           const focused = activeRouteName === tab.name;
-          const badgeText =
-            tab.name === "profile" && matches.length > 0
-              ? String(matches.length)
-              : null;
+          const showDot = tab.name === "profile" && matches.length > 0;
 
           return (
             <Pressable
@@ -71,31 +59,34 @@ function FloatingTabBar({ state, navigation }: CustomTabBarProps) {
                   navigation.navigate(tab.name);
                 }
               }}
-              className={`flex-1 min-h-[46px] mx-0.5 px-2.5 rounded-full flex-row items-center justify-center ${
-                focused ? "bg-[#F5C26B]" : "bg-transparent"
+              className={`flex-1 min-h-[54px] py-2 px-3 rounded-full items-center justify-center ${
+                focused
+                  ? "glass-pill bg-white/15 border border-white/25"
+                  : "bg-transparent"
               }`}
             >
-              <View className="relative flex-row items-center">
+              <View className="relative items-center justify-center">
                 <Feather
                   name={tab.icon}
-                  size={16}
-                  color={focused ? "#161514" : "#E6E3DC"}
+                  size={20}
+                  color={focused ? "#FFFFFF" : "#A1A1AA"}
                 />
-                <Text
-                  className={`text-xs font-extrabold ml-1.5 ${
-                    focused ? "text-[#161514]" : "text-[#E6E3DC]"
-                  }`}
-                >
-                  {tab.label}
-                </Text>
-                {badgeText && !focused && (
-                  <View className="ml-1.5 px-1.5 py-0.5 rounded-full bg-[#C25E00]">
-                    <Text className="text-[11px] font-black text-white">
-                      {badgeText}
-                    </Text>
-                  </View>
+                {showDot && (
+                  <View
+                    style={{ position: "absolute", top: -2, right: -6 }}
+                    className="w-2.5 h-2.5 rounded-full bg-[#FF3B5C] border border-[#121216]"
+                  />
                 )}
               </View>
+              <Text
+                className={`text-xs mt-1 ${
+                  focused
+                    ? "font-extrabold text-white"
+                    : "font-semibold text-[#A1A1AA]"
+                }`}
+              >
+                {tab.label}
+              </Text>
             </Pressable>
           );
         })}
@@ -113,8 +104,8 @@ export default function TabsLayout() {
       }}
     >
       <Tabs.Screen name="index" options={{ title: "오늘" }} />
-      <Tabs.Screen name="post" options={{ title: "+ 올리기" }} />
-      <Tabs.Screen name="profile" options={{ title: "연결 · 설정" }} />
+      <Tabs.Screen name="post" options={{ title: "올리기" }} />
+      <Tabs.Screen name="profile" options={{ title: "연결·설정" }} />
       {/* Legacy tabs hidden to enforce the PRD 3-tab navigation structure */}
       <Tabs.Screen name="explore" options={{ href: null }} />
       <Tabs.Screen name="study" options={{ href: null }} />
