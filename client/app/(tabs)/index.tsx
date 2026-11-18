@@ -24,7 +24,6 @@ import {
   DEMO_USERS,
   EmojiKey,
   InteractionMode,
-  PARENT_TAG_GROUPS,
   fetchDailyCurationCards,
   fetchMvpProfile,
   reactToCardEmoji,
@@ -54,13 +53,52 @@ const EMOJI_OPTIONS: { key: EmojiKey; emoji: string; label: string }[] = [
   { key: "clap", emoji: "👏", label: "응원" },
 ];
 
+interface SponsoredAdItem {
+  id: string;
+  brand: string;
+  title: string;
+  caption: string;
+  image_url: string;
+  tag_label: string;
+  cta_label: string;
+}
+
+const SPONSORED_FEED_ADS: SponsoredAdItem[] = [
+  {
+    id: "sponsored-ad-1",
+    brand: "성수 로스터리",
+    title: "스페셜티 핸드드립 정기 구독 · 첫 달 30% 할인",
+    caption:
+      "아침 루틴과 홈카페를 사랑하는 Lensi 유저를 위한 오늘의 스폰서 픽. 원치 않으시면 카드 우측 상단에서 피드 광고를 바로 끌 수 있어요.",
+    image_url:
+      "https://images.unsplash.com/photo-1511920170033-f8396924c348?w=1080&auto=format&fit=crop&q=80",
+    tag_label: "카페·일상 추천 스폰서",
+    cta_label: "혜택 상세 보기",
+  },
+  {
+    id: "sponsored-ad-2",
+    brand: "한강 러닝 클럽",
+    title: "야간 러닝 리플렉티브 윈드브레이커 체험단",
+    caption:
+      "활동 포인트 300 pt를 모으면 Lensi Pro가 무료 해금되어 피드·채팅·알림의 모든 스폰서 카드가 자동으로 사라집니다.",
+    image_url:
+      "https://images.unsplash.com/photo-1476480862126-209bfaa8edc8?w=1080&auto=format&fit=crop&q=80",
+    tag_label: "운동·루틴 추천 스폰서",
+    cta_label: "체험단 확인하기",
+  },
+];
+
+type DeckItem =
+  | { id: string; kind: "upload_prompt" }
+  | { id: string; kind: "curation"; card: CurationCard }
+  | { id: string; kind: "sponsored"; ad: SponsoredAdItem };
+
 export default function TodayCurationScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const activeUserId = useActiveUserId();
 
-  const [selectedGroup, setSelectedGroup] = useState<string>("전체");
-  const [showOnboarding, setShowOnboarding] = useState<boolean>(true);
+  const [dismissedDeckIds, setDismissedDeckIds] = useState<string[]>([]);
   const [loginModalVisible, setLoginModalVisible] = useState<boolean>(false);
   const [reportModalCard, setReportModalCard] = useState<CurationCard | null>(
     null
@@ -93,6 +131,11 @@ export default function TodayCurationScreen() {
     };
   }, []);
 
+  // Reset inline prompt dismissal when switching accounts
+  useEffect(() => {
+    setDismissedDeckIds([]);
+  }, [activeUserId]);
+
   // IME-safe enter guard for 1-line reaction comment
   const commentInputRef = useRef<TextInput>(null);
   const lastCompositionEndRef = useRef<number>(0);
@@ -117,8 +160,8 @@ export default function TodayCurationScreen() {
     isLoading,
     refetch,
   } = useQuery({
-    queryKey: ["dailyCuration", activeUserId, selectedGroup],
-    queryFn: () => fetchDailyCurationCards(activeUserId, selectedGroup),
+    queryKey: ["dailyCuration", activeUserId, "전체"],
+    queryFn: () => fetchDailyCurationCards(activeUserId, "전체"),
   });
 
   const interactionMode: InteractionMode =
@@ -230,20 +273,54 @@ export default function TodayCurationScreen() {
     },
   });
 
-  const currentCard = cards[0] || null;
-  const nextCard = cards[1] || null;
+  const showFeedAd = shouldShowAd(profile, "feed_enabled");
+
+  // Unified single-slot deck: upload prompt + curation cards + interleaved sponsored ads
+  const deckItems = useMemo<DeckItem[]>(() => {
+    const items: DeckItem[] = [];
+    const dismissedSet = new Set(dismissedDeckIds);
+
+    if (!dismissedSet.has("prompt-upload-card")) {
+      items.push({ id: "prompt-upload-card", kind: "upload_prompt" });
+    }
+
+    cards.forEach((card, idx) => {
+      if (!dismissedSet.has(card.id)) {
+        items.push({ id: card.id, kind: "curation", card });
+      }
+      if (showFeedAd && idx === 1 && !dismissedSet.has(SPONSORED_FEED_ADS[0].id)) {
+        items.push({
+          id: SPONSORED_FEED_ADS[0].id,
+          kind: "sponsored",
+          ad: SPONSORED_FEED_ADS[0],
+        });
+      }
+      if (showFeedAd && idx === 3 && !dismissedSet.has(SPONSORED_FEED_ADS[1].id)) {
+        items.push({
+          id: SPONSORED_FEED_ADS[1].id,
+          kind: "sponsored",
+          ad: SPONSORED_FEED_ADS[1],
+        });
+      }
+    });
+
+    return items;
+  }, [cards, dismissedDeckIds, showFeedAd]);
+
+  const currentItem = deckItems[0] || null;
+  const nextItem = deckItems[1] || null;
 
   const pan = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
   const isAnimatingRef = useRef(false);
   const swipeEnabledRef = useRef(swipeEnabled);
   swipeEnabledRef.current = swipeEnabled;
 
-  const triggerSwipe = (action: "like" | "pass") => {
-    if (!currentCard || isAnimatingRef.current || swipeMutation.isPending) {
+  const triggerDeckAction = (action: "like" | "pass") => {
+    if (!currentItem || isAnimatingRef.current || swipeMutation.isPending) {
       return;
     }
     isAnimatingRef.current = true;
-    const cardSnapshot = currentCard;
+    const itemSnapshot = currentItem;
     const commentSnapshot = commentText.trim();
     setActiveStamp(action);
 
@@ -255,16 +332,33 @@ export default function TodayCurationScreen() {
       pan.setValue({ x: 0, y: 0 });
       setActiveStamp(null);
       isAnimatingRef.current = false;
-      swipeMutation.mutate({
-        card: cardSnapshot,
-        action,
-        comment: commentSnapshot || undefined,
-      });
+
+      if (itemSnapshot.kind === "curation") {
+        setDismissedDeckIds((prev) => [...prev, itemSnapshot.id]);
+        swipeMutation.mutate({
+          card: itemSnapshot.card,
+          action,
+          comment: commentSnapshot || undefined,
+        });
+      } else if (itemSnapshot.kind === "upload_prompt") {
+        setDismissedDeckIds((prev) => [...prev, itemSnapshot.id]);
+        if (action === "like") {
+          Haptics.selectionAsync().catch(() => {});
+          router.push("/(tabs)/post");
+        } else {
+          showToast("휘발성 피드 올리기 카드를 넘겼습니다.");
+        }
+      } else if (itemSnapshot.kind === "sponsored") {
+        setDismissedDeckIds((prev) => [...prev, itemSnapshot.id]);
+        if (action === "like") {
+          showToast(`${itemSnapshot.ad.brand} 스폰서 혜택을 저장했습니다.`);
+        }
+      }
     });
   };
 
-  const triggerSwipeRef = useRef(triggerSwipe);
-  triggerSwipeRef.current = triggerSwipe;
+  const triggerDeckActionRef = useRef(triggerDeckAction);
+  triggerDeckActionRef.current = triggerDeckAction;
 
   const panResponder = useRef(
     PanResponder.create({
@@ -278,9 +372,9 @@ export default function TodayCurationScreen() {
       },
       onPanResponderRelease: (_, gs) => {
         if (gs.dx > 95) {
-          triggerSwipeRef.current("like");
+          triggerDeckActionRef.current("like");
         } else if (gs.dx < -95) {
-          triggerSwipeRef.current("pass");
+          triggerDeckActionRef.current("pass");
         } else {
           Animated.spring(pan, {
             toValue: { x: 0, y: 0 },
@@ -330,7 +424,7 @@ export default function TodayCurationScreen() {
     ) {
       return;
     }
-    triggerSwipe("like");
+    triggerDeckAction("like");
   };
 
   const cardRotate = pan.x.interpolate({
@@ -351,7 +445,6 @@ export default function TodayCurationScreen() {
     extrapolate: "clamp",
   });
 
-  const showFeedAd = shouldShowAd(profile, "feed_enabled");
   const isPro = profile?.plan === "pro";
   const activityPoints = profile?.activity_points ?? 245;
   const dailyLimit = profile?.preferences?.daily_limit ?? 10;
@@ -378,165 +471,87 @@ export default function TodayCurationScreen() {
         </View>
       )}
 
-      {/* Editorial Sticky Header */}
+      {/* Compact Sticky Header (No category filter navbar) */}
       <View className="bg-white border-b border-[#E6E3DC]">
-        <View className="w-full max-w-[680px] self-center pt-10 pb-3 px-4">
-          <View className="flex-row items-center justify-between flex-wrap gap-2">
-            <View className="flex-row items-center">
-              <Text className="text-[24px] font-black text-[#161514] tracking-tighter">
-                Lensi
-              </Text>
-              <Pressable
-                onPress={() => setLoginModalVisible(true)}
-                className={`ml-2 px-2.5 py-1 rounded-full flex-row items-center ${
-                  isPro
-                    ? "bg-[#161514]"
-                    : "bg-[#FAF8F4] border border-[#E6E3DC]"
+        <View className="w-full max-w-[680px] self-center pt-10 pb-3 px-4 flex-row items-center justify-between flex-wrap gap-2">
+          <View className="flex-row items-center">
+            <Text className="text-[24px] font-black text-[#161514] tracking-tighter">
+              Lensi
+            </Text>
+            <Pressable
+              onPress={() => setLoginModalVisible(true)}
+              className={`ml-2 px-2.5 py-1 rounded-full flex-row items-center ${
+                isPro
+                  ? "bg-[#161514]"
+                  : "bg-[#FAF8F4] border border-[#E6E3DC]"
+              }`}
+            >
+              <Feather
+                name={isPro ? "award" : "clock"}
+                size={11}
+                color={isPro ? "#F5C26B" : "#C25E00"}
+              />
+              <Text
+                className={`text-xs font-extrabold ml-1 ${
+                  isPro ? "text-[#F5C26B]" : "text-[#161514]"
                 }`}
               >
-                <Feather
-                  name={isPro ? "award" : "clock"}
-                  size={11}
-                  color={isPro ? "#F5C26B" : "#C25E00"}
-                />
-                <Text
-                  className={`text-xs font-extrabold ml-1 ${
-                    isPro ? "text-[#F5C26B]" : "text-[#161514]"
-                  }`}
-                >
-                  {isPro
-                    ? profile?.pro_source === "activity"
-                      ? "PRO · 활동무료"
-                      : "PRO · 광고면제"
-                    : `FREE · ${dailyLimit}장/일`}
-                </Text>
-              </Pressable>
-            </View>
-
-            {/* Activity Points + Interaction Mode Segmented Toggle */}
-            <View className="flex-row items-center gap-2 flex-wrap">
-              <Pressable
-                onPress={() => router.push("/(tabs)/profile")}
-                className="min-h-[44px] px-3 rounded-xl bg-[#FFF6EC] border border-[#F2D5B3] flex-row items-center justify-center"
-              >
-                <Feather name="zap" size={13} color="#C25E00" />
-                <Text className="text-xs font-extrabold text-[#C25E00] ml-1">
-                  {activityPoints}/300 pt
-                </Text>
-              </Pressable>
-
-              <View className="flex-row bg-[#F6F4EF] p-1 rounded-xl border border-[#E6E3DC]">
-                {INTERACTION_MODES.map((m) => {
-                  const active = interactionMode === m.key;
-                  return (
-                    <Pressable
-                      key={m.key}
-                      onPress={() => interactionModeMutation.mutate(m.key)}
-                      className={`min-h-[38px] px-2.5 rounded-lg flex-row items-center justify-center ${
-                        active ? "bg-[#161514]" : "bg-transparent"
-                      }`}
-                    >
-                      <Feather
-                        name={m.icon}
-                        size={12}
-                        color={active ? "#F5C26B" : "#6E6A63"}
-                      />
-                      <Text
-                        className={`text-xs font-bold ml-1 ${
-                          active ? "text-white" : "text-[#6E6A63]"
-                        }`}
-                      >
-                        {m.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+                {isPro
+                  ? profile?.pro_source === "activity"
+                    ? "PRO · 활동무료"
+                    : "PRO · 광고면제"
+                  : `FREE · ${dailyLimit}장/일`}
+              </Text>
+            </Pressable>
           </View>
 
-          {/* Parent Tag Group Filter Strip */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            className="mt-3"
-          >
-            {PARENT_TAG_GROUPS.map((group) => {
-              const active = selectedGroup === group;
-              return (
-                <Pressable
-                  key={group}
-                  onPress={() => setSelectedGroup(group)}
-                  className={`min-h-[40px] mr-2 px-3.5 rounded-full border items-center justify-center ${
-                    active
-                      ? "bg-[#161514] border-[#161514]"
-                      : "bg-[#FAF8F4] border-[#E6E3DC]"
-                  }`}
-                >
-                  <Text
-                    className={`text-xs font-bold ${
-                      active ? "text-white" : "text-[#6E6A63]"
+          <View className="flex-row items-center gap-2 flex-wrap">
+            <Pressable
+              onPress={() => router.push("/(tabs)/profile")}
+              className="min-h-[44px] px-3 rounded-xl bg-[#FFF6EC] border border-[#F2D5B3] flex-row items-center justify-center"
+            >
+              <Feather name="zap" size={13} color="#C25E00" />
+              <Text className="text-xs font-extrabold text-[#C25E00] ml-1">
+                {activityPoints}/300 pt
+              </Text>
+            </Pressable>
+
+            <View className="flex-row bg-[#F6F4EF] p-1 rounded-xl border border-[#E6E3DC]">
+              {INTERACTION_MODES.map((m) => {
+                const active = interactionMode === m.key;
+                return (
+                  <Pressable
+                    key={m.key}
+                    onPress={() => interactionModeMutation.mutate(m.key)}
+                    className={`min-h-[38px] px-2.5 rounded-lg flex-row items-center justify-center ${
+                      active ? "bg-[#161514]" : "bg-transparent"
                     }`}
                   >
-                    {group}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+                    <Feather
+                      name={m.icon}
+                      size={12}
+                      color={active ? "#F5C26B" : "#6E6A63"}
+                    />
+                    <Text
+                      className={`text-xs font-bold ml-1 ${
+                        active ? "text-white" : "text-[#6E6A63]"
+                      }`}
+                    >
+                      {m.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
         </View>
       </View>
 
       <ScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingBottom: 48 }}
+        contentContainerStyle={{ paddingBottom: 120 }}
       >
         <View className="w-full max-w-[680px] self-center px-4 pt-4">
-          {/* Zero-Friction Onboarding Card (Screens 1 & 2) */}
-          {showOnboarding && (
-            <View className="mb-4 p-4 rounded-[22px] bg-[#161514] border border-[#2C2A27]">
-              <View className="flex-row items-center justify-between mb-1.5">
-                <View className="flex-row items-center">
-                  <Feather name="zap" size={14} color="#F5C26B" />
-                  <Text className="text-xs font-extrabold text-[#F5C26B] ml-1.5 uppercase tracking-wider">
-                    ZERO-FRICTION START · {profile?.nickname || "지훈 · 성수"}
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={() => setShowOnboarding(false)}
-                  className="px-2 py-1"
-                >
-                  <Text className="text-xs font-bold text-[#A39E93]">
-                    먼저 둘러보기
-                  </Text>
-                </Pressable>
-              </View>
-              <Text className="text-white text-[15px] font-bold leading-5 mwg-pretty">
-                복잡한 관심사 설문 없이 오늘의 일상 사진 한 장만 올리면 N시간 뒤 자동 삭제되고, 활동 포인트로 Pro도 무료 해금됩니다.
-              </Text>
-              <View className="flex-row items-center gap-2 mt-3 flex-wrap">
-                <Pressable
-                  onPress={() => router.push("/(tabs)/post")}
-                  className="min-h-[44px] px-4 rounded-xl bg-[#F5C26B] flex-row items-center justify-center"
-                >
-                  <Feather name="camera" size={14} color="#161514" />
-                  <Text className="text-[#161514] text-xs font-extrabold ml-1.5">
-                    첫 휘발성 피드 올리기 (+10 pt)
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => setLoginModalVisible(true)}
-                  className="min-h-[44px] px-3.5 rounded-xl bg-[#262422] flex-row items-center justify-center"
-                >
-                  <Feather name="log-in" size={13} color="#E6E3DC" />
-                  <Text className="text-[#E6E3DC] text-xs font-bold ml-1.5">
-                    간편 계정 전환
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          )}
-
           {/* Auto-Promotion Banner if 300pt Reached */}
           {proPromotionBanner && (
             <View className="mb-4 p-4 rounded-2xl bg-[#E6F4EF] border border-[#155E4B] flex-row items-center justify-between">
@@ -557,32 +572,32 @@ export default function TodayCurationScreen() {
             </View>
           )}
 
-          {/* Daily Quota Status Pill */}
+          {/* Compact Quota Status Line */}
           <View className="flex-row items-center justify-between mb-3 px-1">
             <Text className="text-xs font-bold text-[#6E6A63]">
-              오늘의 큐레이션 남은 카드 {cards.length}장 (한도{" "}
-              {isPro && dailyLimit > 20 ? "무제한" : `${dailyLimit}장`}) · 세션{" "}
+              남은 덱 카드 {deckItems.length}장 (일일 한도{" "}
+              {isPro && dailyLimit > 20 ? "무제한" : `${dailyLimit}장`}) ·{" "}
               {sessionSwipes}건 완료
             </Text>
-            <Text className="text-xs font-bold text-[#C25E00]">
-              {profile?.preferences?.feed_mode === "recent"
-                ? "정렬: 최신순"
-                : "알고리즘 70:30"}
-            </Text>
+            <Pressable onPress={() => setLoginModalVisible(true)}>
+              <Text className="text-xs font-bold text-[#C25E00]">
+                {profile?.nickname || "지훈 · 성수"} · 전환
+              </Text>
+            </Pressable>
           </View>
 
-          {/* 1-Card Tinder Curation Stack */}
+          {/* Unified Single-Slot Card Deck */}
           {isLoading ? (
             <View className="py-20 items-center bg-white rounded-[24px] border border-[#E6E3DC]">
               <ActivityIndicator size="large" color="#C25E00" />
               <Text className="text-[15px] text-[#6E6A63] mt-3">
-                계층형 태그 점수와 활성 지수 부스트로 큐레이션을 계산 중...
+                알고리즘이 오늘의 카드를 고르는 중...
               </Text>
             </View>
-          ) : currentCard ? (
+          ) : currentItem ? (
             <View className="relative">
               {/* Next Card Preview Stack Layer */}
-              {nextCard && (
+              {nextItem && (
                 <View
                   pointerEvents="none"
                   style={{
@@ -600,7 +615,7 @@ export default function TodayCurationScreen() {
               )}
 
               <Animated.View
-                key={currentCard.id}
+                key={currentItem.id}
                 {...(swipeEnabled ? panResponder.panHandlers : {})}
                 style={{
                   zIndex: 10,
@@ -625,7 +640,11 @@ export default function TodayCurationScreen() {
                   className="px-4 py-2 rounded-xl bg-[#155E4B]/95 border-2 border-white shadow-md"
                 >
                   <Text className="text-[16px] font-black text-white tracking-wider">
-                    LIKE · 공감
+                    {currentItem.kind === "upload_prompt"
+                      ? "GO · 올리기"
+                      : currentItem.kind === "sponsored"
+                      ? "INTEREST · 보기"
+                      : "LIKE · 공감"}
                   </Text>
                 </Animated.View>
 
@@ -646,189 +665,386 @@ export default function TodayCurationScreen() {
                   </Text>
                 </Animated.View>
 
-                <View className="rounded-[24px] bg-white border border-[#E6E3DC] overflow-hidden shadow-sm">
-                  {/* Author Header + Boost Badge + Report/Block */}
-                  <View className="flex-row items-center justify-between px-4 py-3.5 border-b border-[#F1EFE9]">
-                    <View className="flex-row items-center flex-1 mr-2">
-                      <Image
-                        source={{ uri: currentCard.author_avatar }}
-                        className="w-11 h-11 rounded-full bg-[#EFECE4] border border-[#E6E3DC]"
-                      />
-                      <View className="ml-3 flex-1">
-                        <View className="flex-row items-center flex-wrap gap-1.5">
-                          <Text className="text-[15px] font-bold text-[#161514]">
-                            {currentCard.author_nickname}
-                          </Text>
-                          {currentCard.author_plan === "pro" && (
-                            <View className="px-2 py-0.5 rounded-full bg-[#161514]">
-                              <Text className="text-xs font-extrabold text-[#F5C26B]">
-                                PRO
-                              </Text>
-                            </View>
-                          )}
-                          {currentCard.is_boosted_creator && (
-                            <View className="px-2 py-0.5 rounded-full bg-[#FFF6EC] border border-[#F2D5B3] flex-row items-center">
-                              <Feather name="trending-up" size={11} color="#C25E00" />
-                              <Text className="text-xs font-bold text-[#C25E00] ml-1">
-                                활성 과노출
-                              </Text>
-                            </View>
-                          )}
+                {/* ========== CARD VARIANT A: UPLOAD PROMPT IN SAME SLOT ========== */}
+                {currentItem.kind === "upload_prompt" && (
+                  <View className="rounded-[24px] bg-white border border-[#E6E3DC] overflow-hidden shadow-sm">
+                    <View className="flex-row items-center justify-between px-4 py-3.5 border-b border-[#F1EFE9]">
+                      <View className="flex-row items-center flex-1 mr-2">
+                        <View className="w-11 h-11 rounded-full bg-[#161514] items-center justify-center">
+                          <Feather name="camera" size={18} color="#F5C26B" />
                         </View>
-                        <Text className="text-xs text-[#6E6A63] mt-0.5">
-                          연속 {currentCard.author_streak_days}일 · 활성 지수{" "}
-                          {currentCard.author_activity_points} pt
-                        </Text>
+                        <View className="ml-3 flex-1">
+                          <View className="flex-row items-center gap-1.5">
+                            <Text className="text-[15px] font-bold text-[#161514]">
+                              {profile?.nickname || "지훈 · 성수"}님을 위한 오늘의 시작
+                            </Text>
+                            <View className="px-2 py-0.5 rounded-full bg-[#FFF6EC] border border-[#F2D5B3]">
+                              <Text className="text-xs font-extrabold text-[#C25E00]">
+                                +10 pt
+                              </Text>
+                            </View>
+                          </View>
+                          <Text className="text-xs text-[#6E6A63] mt-0.5">
+                            설문 없이 바로 첫 휘발성 피드 남기기 (건너뛰기 가능)
+                          </Text>
+                        </View>
                       </View>
                     </View>
 
-                    <Pressable
-                      onPress={() => setReportModalCard(currentCard)}
-                      className="min-h-[44px] px-3 rounded-xl bg-[#FAF8F4] border border-[#E6E3DC] flex-row items-center justify-center"
-                    >
-                      <Feather name="flag" size={13} color="#6E6A63" />
-                      <Text className="text-xs font-semibold text-[#6E6A63] ml-1">
-                        신고
-                      </Text>
-                    </Pressable>
-                  </View>
+                    <View className="relative w-full h-[350px] bg-[#161514]">
+                      <Image
+                        source={{
+                          uri: "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?w=1080&auto=format&fit=crop&q=80",
+                        }}
+                        className="w-full h-full"
+                        resizeMode="cover"
+                      />
+                      <View className="absolute top-3.5 left-3.5 bg-[#161514]/85 px-3 py-1.5 rounded-full border border-[#F5C26B]/40 flex-row items-center">
+                        <Feather name="zap" size={12} color="#F5C26B" />
+                        <Text className="text-xs font-extrabold text-[#F5C26B] ml-1.5">
+                          첫 업로드 +10 pt · 24h 자동 삭제
+                        </Text>
+                      </View>
 
-                  {/* Ephemeral Photo Stage */}
-                  <View className="relative w-full h-[350px] bg-[#161514]">
-                    <Image
-                      source={{ uri: currentCard.image_url }}
-                      className="w-full h-full"
-                      resizeMode="cover"
-                    />
-
-                    {/* Ephemeral TTL Countdown Pill */}
-                    <View className="absolute top-3.5 left-3.5 bg-[#161514]/85 px-3 py-1.5 rounded-full border border-[#F5C26B]/40 flex-row items-center">
-                      <Feather name="clock" size={12} color="#F5C26B" />
-                      <Text className="text-xs font-extrabold text-[#F5C26B] ml-1.5">
-                        {currentCard.hours_left}h left · 자동 삭제
-                      </Text>
+                      <LinearGradient
+                        colors={[
+                          "transparent",
+                          "rgba(18,17,16,0.55)",
+                          "rgba(18,17,16,0.94)",
+                        ]}
+                        locations={[0.35, 0.7, 1]}
+                        style={{
+                          position: "absolute",
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          paddingHorizontal: 18,
+                          paddingTop: 52,
+                          paddingBottom: 16,
+                        }}
+                      >
+                        <Text className="text-[18px] font-black text-white leading-6 mwg-pretty">
+                          지금 눈앞의 일상 사진 한 장만 올려볼까요? N시간 뒤 피드에서 사라지고 내 보관함엔 남아요.
+                        </Text>
+                      </LinearGradient>
                     </View>
 
-                    {/* Algorithm Match Score Pill */}
-                    <View className="absolute top-3.5 right-3.5 bg-black/65 px-3 py-1.5 rounded-full border border-white/15 flex-row items-center">
-                      <Feather name="sliders" size={12} color="#86EFAC" />
-                      <Text className="text-xs font-extrabold text-white ml-1.5">
-                        취향 매칭 {currentCard.match_score}%
-                      </Text>
-                    </View>
-
-                    <LinearGradient
-                      colors={[
-                        "transparent",
-                        "rgba(18,17,16,0.55)",
-                        "rgba(18,17,16,0.94)",
-                      ]}
-                      locations={[0.35, 0.7, 1]}
-                      style={{
-                        position: "absolute",
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        paddingHorizontal: 18,
-                        paddingTop: 52,
-                        paddingBottom: 16,
-                      }}
-                    >
-                      <Text className="text-[17px] font-bold text-white leading-6 mwg-pretty">
-                        {currentCard.caption || "오늘의 순간을 사진으로 기록했어요."}
-                      </Text>
-                    </LinearGradient>
-                  </View>
-
-                  {/* Card Body: Hierarchical Tags, Emoji Reactions, 1-Line Comment */}
-                  <View className="p-4">
-                    {/* Hierarchical Tag Chips */}
-                    <View className="flex-row flex-wrap mb-3">
-                      {(currentCard.tags || []).map((tag) => (
-                        <View
-                          key={tag.id}
-                          className="mr-2 mb-1.5 px-3 py-1 rounded-full bg-[#FAF8F4] border border-[#E6E3DC]"
-                        >
+                    <View className="p-4">
+                      <View className="flex-row flex-wrap mb-3">
+                        <View className="mr-2 mb-1 px-3 py-1 rounded-full bg-[#FAF8F4] border border-[#E6E3DC]">
                           <Text className="text-xs font-bold text-[#161514]">
-                            <Text className="text-[#C25E00]">
-                              {tag.parent_group}
-                            </Text>{" "}
-                            · #{tag.name}
+                            1080px 자동 압축 · AI 태그 1~3개 추천
                           </Text>
                         </View>
-                      ))}
-                    </View>
+                        <View className="mr-2 mb-1 px-3 py-1 rounded-full bg-[#FAF8F4] border border-[#E6E3DC]">
+                          <Text className="text-xs font-bold text-[#C25E00]">
+                            300 pt 달성 시 Pro 무료
+                          </Text>
+                        </View>
+                      </View>
 
-                    {/* Emoji Reactions (Screen 4) */}
-                    <View className="flex-row items-center justify-between gap-2 mb-3">
-                      {EMOJI_OPTIONS.map((item) => {
-                        const counts =
-                          localReactions[currentCard.id] ||
-                          currentCard.reactions_json;
-                        const countVal = counts?.[item.key] ?? 0;
-                        return (
-                          <Pressable
-                            key={item.key}
-                            onPress={() =>
-                              handleEmojiReact(currentCard, item.key)
-                            }
-                            className="flex-1 min-h-[44px] px-2 rounded-xl bg-[#FAF8F4] border border-[#E6E3DC] flex-row items-center justify-center"
-                          >
-                            <Text className="text-[14px]">{item.emoji}</Text>
-                            <Text className="text-xs font-bold text-[#161514] ml-1">
-                              {countVal}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-
-                    {/* One-Line Comment Input (+8 pt when swiping/clicking) */}
-                    <View className="min-h-[46px] flex-row items-center bg-[#FAF8F4] border border-[#E6E3DC] rounded-xl px-3">
-                      <Feather name="message-square" size={14} color="#8C877E" />
-                      <TextInput
-                        ref={commentInputRef}
-                        value={commentText}
-                        onChangeText={setCommentText}
-                        onKeyPress={handleCommentKeyPress}
-                        placeholder="짧은 한 줄 공감 남기기 (LIKE 시 +8 pt 보너스)"
-                        placeholderTextColor="#8C877E"
-                        className="flex-1 text-[14px] text-[#161514] ml-2 py-2"
-                      />
+                      <Pressable
+                        onPress={() => router.push("/(tabs)/post")}
+                        className="min-h-[48px] rounded-xl bg-[#161514] flex-row items-center justify-center"
+                      >
+                        <Feather name="camera" size={16} color="#F5C26B" />
+                        <Text className="text-white text-[14px] font-extrabold ml-2">
+                          지금 내 일상 사진 올리기 (+10 pt)
+                        </Text>
+                      </Pressable>
                     </View>
                   </View>
-                </View>
+                )}
+
+                {/* ========== CARD VARIANT B: SPONSORED AD IN SAME SLOT ========== */}
+                {currentItem.kind === "sponsored" && (
+                  <View className="rounded-[24px] bg-white border border-[#E6E3DC] overflow-hidden shadow-sm">
+                    <View className="flex-row items-center justify-between px-4 py-3.5 border-b border-[#F1EFE9]">
+                      <View className="flex-row items-center flex-1 mr-2">
+                        <View className="w-11 h-11 rounded-full bg-[#FFF6EC] border border-[#F2D5B3] items-center justify-center">
+                          <Feather name="tag" size={17} color="#C25E00" />
+                        </View>
+                        <View className="ml-3 flex-1">
+                          <View className="flex-row items-center gap-1.5">
+                            <Text className="text-[15px] font-bold text-[#161514]">
+                              {currentItem.ad.brand}
+                            </Text>
+                            <View className="px-2 py-0.5 rounded-full bg-[#FAF8F4] border border-[#E6E3DC]">
+                              <Text className="text-xs font-extrabold text-[#6E6A63]">
+                                SPONSORED
+                              </Text>
+                            </View>
+                          </View>
+                          <Text className="text-xs text-[#6E6A63] mt-0.5">
+                            {currentItem.ad.tag_label}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <Pressable
+                        onPress={() => toggleFeedAdsMutation.mutate()}
+                        className="min-h-[40px] px-3 rounded-xl bg-[#FAF8F4] border border-[#E6E3DC] justify-center"
+                      >
+                        <Text className="text-xs font-bold text-[#C25E00]">
+                          피드 광고 끄기
+                        </Text>
+                      </Pressable>
+                    </View>
+
+                    <View className="relative w-full h-[350px] bg-[#161514]">
+                      <Image
+                        source={{ uri: currentItem.ad.image_url }}
+                        className="w-full h-full"
+                        resizeMode="cover"
+                      />
+                      <View className="absolute top-3.5 left-3.5 bg-black/75 px-3 py-1.5 rounded-full border border-white/20 flex-row items-center">
+                        <Feather name="info" size={12} color="#F5C26B" />
+                        <Text className="text-xs font-extrabold text-[#F5C26B] ml-1.5">
+                          AD · Pro 전환 시 100% 비노출
+                        </Text>
+                      </View>
+
+                      <LinearGradient
+                        colors={[
+                          "transparent",
+                          "rgba(18,17,16,0.55)",
+                          "rgba(18,17,16,0.94)",
+                        ]}
+                        locations={[0.35, 0.7, 1]}
+                        style={{
+                          position: "absolute",
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          paddingHorizontal: 18,
+                          paddingTop: 52,
+                          paddingBottom: 16,
+                        }}
+                      >
+                        <Text className="text-[18px] font-black text-white leading-6 mwg-pretty">
+                          {currentItem.ad.title}
+                        </Text>
+                      </LinearGradient>
+                    </View>
+
+                    <View className="p-4">
+                      <Text className="text-[14px] text-[#2C2A27] leading-6 mb-3 mwg-pretty">
+                        {currentItem.ad.caption}
+                      </Text>
+                      <Pressable
+                        onPress={() => triggerDeckAction("like")}
+                        className="min-h-[46px] rounded-xl bg-[#FAF8F4] border border-[#E6E3DC] flex-row items-center justify-center"
+                      >
+                        <Feather name="external-link" size={15} color="#161514" />
+                        <Text className="text-[#161514] text-xs font-extrabold ml-2">
+                          {currentItem.ad.cta_label}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                )}
+
+                {/* ========== CARD VARIANT C: REGULAR EPHEMERAL CURATION CARD ========== */}
+                {currentItem.kind === "curation" && (
+                  <View className="rounded-[24px] bg-white border border-[#E6E3DC] overflow-hidden shadow-sm">
+                    <View className="flex-row items-center justify-between px-4 py-3.5 border-b border-[#F1EFE9]">
+                      <View className="flex-row items-center flex-1 mr-2">
+                        <Image
+                          source={{ uri: currentItem.card.author_avatar }}
+                          className="w-11 h-11 rounded-full bg-[#EFECE4] border border-[#E6E3DC]"
+                        />
+                        <View className="ml-3 flex-1">
+                          <View className="flex-row items-center flex-wrap gap-1.5">
+                            <Text className="text-[15px] font-bold text-[#161514]">
+                              {currentItem.card.author_nickname}
+                            </Text>
+                            {currentItem.card.author_plan === "pro" && (
+                              <View className="px-2 py-0.5 rounded-full bg-[#161514]">
+                                <Text className="text-xs font-extrabold text-[#F5C26B]">
+                                  PRO
+                                </Text>
+                              </View>
+                            )}
+                            {currentItem.card.is_boosted_creator && (
+                              <View className="px-2 py-0.5 rounded-full bg-[#FFF6EC] border border-[#F2D5B3] flex-row items-center">
+                                <Feather
+                                  name="trending-up"
+                                  size={11}
+                                  color="#C25E00"
+                                />
+                                <Text className="text-xs font-bold text-[#C25E00] ml-1">
+                                  활성 과노출
+                                </Text>
+                              </View>
+                            )}
+                          </View>
+                          <Text className="text-xs text-[#6E6A63] mt-0.5">
+                            연속 {currentItem.card.author_streak_days}일 · 활성 지수{" "}
+                            {currentItem.card.author_activity_points} pt
+                          </Text>
+                        </View>
+                      </View>
+
+                      <Pressable
+                        onPress={() => setReportModalCard(currentItem.card)}
+                        className="min-h-[44px] px-3 rounded-xl bg-[#FAF8F4] border border-[#E6E3DC] flex-row items-center justify-center"
+                      >
+                        <Feather name="flag" size={13} color="#6E6A63" />
+                        <Text className="text-xs font-semibold text-[#6E6A63] ml-1">
+                          신고
+                        </Text>
+                      </Pressable>
+                    </View>
+
+                    <View className="relative w-full h-[350px] bg-[#161514]">
+                      <Image
+                        source={{ uri: currentItem.card.image_url }}
+                        className="w-full h-full"
+                        resizeMode="cover"
+                      />
+
+                      <View className="absolute top-3.5 left-3.5 bg-[#161514]/85 px-3 py-1.5 rounded-full border border-[#F5C26B]/40 flex-row items-center">
+                        <Feather name="clock" size={12} color="#F5C26B" />
+                        <Text className="text-xs font-extrabold text-[#F5C26B] ml-1.5">
+                          {currentItem.card.hours_left}h left · 자동 삭제
+                        </Text>
+                      </View>
+
+                      <View className="absolute top-3.5 right-3.5 bg-black/65 px-3 py-1.5 rounded-full border border-white/15 flex-row items-center">
+                        <Feather name="sliders" size={12} color="#86EFAC" />
+                        <Text className="text-xs font-extrabold text-white ml-1.5">
+                          취향 매칭 {currentItem.card.match_score}%
+                        </Text>
+                      </View>
+
+                      <LinearGradient
+                        colors={[
+                          "transparent",
+                          "rgba(18,17,16,0.55)",
+                          "rgba(18,17,16,0.94)",
+                        ]}
+                        locations={[0.35, 0.7, 1]}
+                        style={{
+                          position: "absolute",
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          paddingHorizontal: 18,
+                          paddingTop: 52,
+                          paddingBottom: 16,
+                        }}
+                      >
+                        <Text className="text-[17px] font-bold text-white leading-6 mwg-pretty">
+                          {currentItem.card.caption ||
+                            "오늘의 순간을 사진으로 기록했어요."}
+                        </Text>
+                      </LinearGradient>
+                    </View>
+
+                    <View className="p-4">
+                      <View className="flex-row flex-wrap mb-3">
+                        {(currentItem.card.tags || []).map((tag) => (
+                          <View
+                            key={tag.id}
+                            className="mr-2 mb-1.5 px-3 py-1 rounded-full bg-[#FAF8F4] border border-[#E6E3DC]"
+                          >
+                            <Text className="text-xs font-bold text-[#161514]">
+                              <Text className="text-[#C25E00]">
+                                {tag.parent_group}
+                              </Text>{" "}
+                              · #{tag.name}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+
+                      <View className="flex-row items-center justify-between gap-2 mb-3">
+                        {EMOJI_OPTIONS.map((item) => {
+                          const counts =
+                            localReactions[currentItem.card.id] ||
+                            currentItem.card.reactions_json;
+                          const countVal = counts?.[item.key] ?? 0;
+                          return (
+                            <Pressable
+                              key={item.key}
+                              onPress={() =>
+                                handleEmojiReact(currentItem.card, item.key)
+                              }
+                              className="flex-1 min-h-[44px] px-2 rounded-xl bg-[#FAF8F4] border border-[#E6E3DC] flex-row items-center justify-center"
+                            >
+                              <Text className="text-[14px]">{item.emoji}</Text>
+                              <Text className="text-xs font-bold text-[#161514] ml-1">
+                                {countVal}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+
+                      <View className="min-h-[46px] flex-row items-center bg-[#FAF8F4] border border-[#E6E3DC] rounded-xl px-3">
+                        <Feather
+                          name="message-square"
+                          size={14}
+                          color="#8C877E"
+                        />
+                        <TextInput
+                          ref={commentInputRef}
+                          value={commentText}
+                          onChangeText={setCommentText}
+                          onKeyPress={handleCommentKeyPress}
+                          placeholder="짧은 한 줄 공감 남기기 (LIKE 시 +8 pt 보너스)"
+                          placeholderTextColor="#8C877E"
+                          className="flex-1 text-[14px] text-[#161514] ml-2 py-2"
+                        />
+                      </View>
+                    </View>
+                  </View>
+                )}
               </Animated.View>
 
-              {/* Action Buttons (Shown cleanly when mode is 'both' or 'button') */}
+              {/* Unified Bottom Action Buttons (PASS / LIKE) */}
               {buttonEnabled ? (
                 <View className="mt-5 flex-row items-center gap-3">
                   <Pressable
-                    onPress={() => triggerSwipe("pass")}
+                    onPress={() => triggerDeckAction("pass")}
                     disabled={swipeMutation.isPending}
                     className="flex-1 min-h-[56px] rounded-2xl bg-white border border-[#E6E3DC] flex-row items-center justify-center shadow-sm"
                   >
                     <Feather name="x" size={20} color="#B91C1C" />
                     <Text className="text-[15px] font-extrabold text-[#161514] ml-2">
-                      PASS 넘기기
+                      {currentItem.kind === "upload_prompt"
+                        ? "PASS 먼저 둘러보기"
+                        : "PASS 넘기기"}
                     </Text>
                   </Pressable>
 
                   <Pressable
-                    onPress={() => triggerSwipe("like")}
+                    onPress={() => triggerDeckAction("like")}
                     disabled={swipeMutation.isPending}
                     className="flex-1 min-h-[56px] rounded-2xl bg-[#161514] flex-row items-center justify-center shadow-sm"
                   >
-                    <Feather name="heart" size={18} color="#F5C26B" />
+                    <Feather
+                      name={
+                        currentItem.kind === "upload_prompt"
+                          ? "camera"
+                          : "heart"
+                      }
+                      size={18}
+                      color="#F5C26B"
+                    />
                     <Text className="text-[15px] font-extrabold text-white ml-2">
-                      LIKE 공감 (+{commentText.trim() ? 8 : 5} pt)
+                      {currentItem.kind === "upload_prompt"
+                        ? "올리러 가기 (+10 pt)"
+                        : currentItem.kind === "sponsored"
+                        ? "스폰서 관심 보기"
+                        : `LIKE 공감 (+${commentText.trim() ? 8 : 5} pt)`}
                     </Text>
                   </Pressable>
                 </View>
               ) : (
                 <View className="mt-4 py-3 px-4 rounded-2xl bg-white border border-[#E6E3DC] items-center">
                   <Text className="text-xs font-bold text-[#6E6A63]">
-                    스와이프 전용 모드: ← 좌로 밀면 PASS · 우로 밀면 LIKE 공감 →
+                    스와이프 전용 모드: ← 좌로 밀면 PASS · 우로 밀면 LIKE →
                   </Text>
                 </View>
               )}
@@ -849,8 +1065,9 @@ export default function TodayCurationScreen() {
                 <Pressable
                   onPress={async () => {
                     await resetDemoSwipes(activeUserId);
+                    setDismissedDeckIds([]);
                     await refetch();
-                    showToast("데모 스와이프 기록을 초기화하고 새 카드를 불러왔습니다.");
+                    showToast("스와이프 기록을 초기화하고 새 카드를 불러왔습니다.");
                   }}
                   className="min-h-[50px] bg-[#161514] rounded-2xl flex-row items-center justify-center"
                 >
@@ -869,33 +1086,6 @@ export default function TodayCurationScreen() {
                   </Text>
                 </Pressable>
               </View>
-            </View>
-          )}
-
-          {/* Conditional Sponsored Ad Slot (PRD 4.5 — hidden for Pro or ads.feed_enabled = false) */}
-          {showFeedAd && (
-            <View className="mt-5 p-4 rounded-2xl bg-white border border-[#E6E3DC]">
-              <View className="flex-row items-center justify-between mb-1.5">
-                <View className="px-2 py-0.5 rounded bg-[#FAF8F4] border border-[#E6E3DC]">
-                  <Text className="text-xs font-bold text-[#6E6A63]">
-                    SPONSORED · 피드 광고 영역
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={() => toggleFeedAdsMutation.mutate()}
-                  className="min-h-[36px] px-2.5 rounded-lg bg-[#FAF8F4] items-center justify-center"
-                >
-                  <Text className="text-xs font-bold text-[#C25E00]">
-                    피드 광고 끄기
-                  </Text>
-                </Pressable>
-              </View>
-              <Text className="text-[14px] font-bold text-[#161514]">
-                성수 로스터리 스페셜티 원두 구독 · 첫 달 30% 할인
-              </Text>
-              <Text className="text-xs text-[#6E6A63] mt-1">
-                무료 등급 사용자에게만 노출됩니다. 활동 포인트 300 pt 달성 시 Lensi Pro가 무료 해금되어 모든 영역의 광고가 자동 면제됩니다.
-              </Text>
             </View>
           )}
         </View>
@@ -1001,7 +1191,7 @@ export default function TodayCurationScreen() {
         </View>
       </Modal>
 
-      {/* Zero-Friction Account Switch / Quick Login Modal (Screen 1) */}
+      {/* Zero-Friction Account Switch / Quick Login Modal */}
       <Modal
         visible={loginModalVisible}
         transparent
