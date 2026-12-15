@@ -9,6 +9,11 @@ client/web-build/
 
 # Environment & OS files
 .env
-.env.local
+.env.*
+!.env.example
 .DS_Store
 *.log
+
+# Local agent skills (not part of the app)
+.agents/
+skills-lock.json
